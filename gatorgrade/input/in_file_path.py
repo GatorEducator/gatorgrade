@@ -19,6 +19,17 @@ DEFAULT_ENCODING = "utf8"
 # define the number of elements in YAML data that includes setup commands
 DATA_WITH_SETUP_LENGTH = 2
 
+# define the error messages for a configuration file that does
+# not have the expected structure of YAML documents
+NO_CHECKS_ERROR = "The configuration file does not contain a list of checks."
+EXTRA_DOCUMENTS_ERROR_FMT = (
+    "The configuration file must contain one list of checks after the "
+    "optional front matter, but it contains {} lists of checks."
+)
+CHECKS_NOT_LIST_ERROR_FMT = (
+    "The checks must be a YAML list, but got a value of type {}."
+)
+
 
 def parse_yaml_file(file_path: Path) -> List[Any]:
     """Parse a YAML file and return its contents as a list of dictionaries."""
@@ -41,11 +52,29 @@ def parse_yaml_file(file_path: Path) -> List[Any]:
 def reformat_yaml_data(data: List[Any]) -> List[CheckData]:
     """Reformat the raw data from a YAML file into a list of tuples."""
     reformatted_data: List[CheckData] = []
-    if len(data) == DATA_WITH_SETUP_LENGTH:
+    front_matter = None
+    remaining = data
+    # the first document is front matter with the setup commands
+    # only when it is a mapping, regardless of the number of documents
+    if data and isinstance(data[0], dict):
+        front_matter = data[0]
         # removes the setup commands
-        setup_commands = data.pop(0)
-        run_setup(setup_commands)
-    add_checks_to_list(None, data[0], reformatted_data)
+        remaining = data[1:]
+    # empty documents come from stray separators and are ignored
+    documents = [document for document in remaining if document is not None]
+    if not documents:
+        raise ValueError(NO_CHECKS_ERROR)
+    if len(documents) > 1:
+        raise ValueError(EXTRA_DOCUMENTS_ERROR_FMT.format(len(documents)))
+    if not isinstance(documents[0], list):
+        raise ValueError(
+            CHECKS_NOT_LIST_ERROR_FMT.format(type(documents[0]).__name__)
+        )
+    # run the setup commands only after confirming that the
+    # structure of the configuration file is valid
+    if front_matter is not None:
+        run_setup(front_matter)
+    add_checks_to_list(None, documents[0], reformatted_data)
     return reformatted_data
 
 
