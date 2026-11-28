@@ -197,3 +197,29 @@ The coding agent should write the notes as a Markdown list.
   in a bit of flair like a pun, a limerick, a dad joke, a haiku about
   test cases, or anything else that might make the developer smile.
   Don't force it; let it come naturally when the moment feels right.
+- `reformat_yaml_data()` in `gatorgrade/input/in_file_path.py` treats the
+  first YAML document as front matter only when it is a `dict`, drops
+  `None` documents from stray `---` separators, and raises `ValueError`
+  unless exactly one list of checks remains. It validates the structure
+  before calling `run_setup()`, so setup never runs for a malformed file.
+- `YAML` is not on the `ccl` proper-noun list, so a comment line must not
+  start with it. Reword the comment instead.
+- The registered hypothesis marker is `@pytest.mark.propertybased` (see
+  `pyproject.toml`), not `@pytest.mark.property`.
+- Under Typer's `CliRunner`, an uncaught exception also gives exit code 1
+  and no "Traceback" in `result.stdout`. Command-line tests for
+  configuration errors should assert
+  `isinstance(result.exception, SystemExit)` and the "Configuration Error"
+  label. Rich wraps output at 80 columns, so assert on short phrases.
+- `uv run task ty` needs the optional extra, as in CI:
+  `uv sync --dev --extra auto-hint`. Without it, `ty` reports unresolved
+  imports for `transformers`, `torch`, and `openai`.
+- `tests/test_generate.py::test_generate_ignores_hidden_files` writes a
+  `.git/config` file in a temporary directory, which fails inside a
+  sandbox that blocks writes to `.git` paths. Run `uv run task all`
+  without that sandbox restriction.
+- When the repository is inside an iCloud-synced `~/Documents` folder on
+  macOS, the `.pth` files in `.venv` can get the hidden flag, and Python
+  3.13 then skips them, so `gatorgrade` cannot be imported from outside
+  the repository. Tests run from the repository root still work. For a
+  manual run elsewhere, set `PYTHONPATH` to the repository root.
