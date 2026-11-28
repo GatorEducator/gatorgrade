@@ -584,6 +584,57 @@ def test_gatorgrade_with_invalid_yaml_file(
     assert result.exit_code == 1
 
 
+def test_gatorgrade_with_trailing_separator_runs_checks(
+    chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Test that a stray trailing separator still runs the checks."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n- description: A check\n  command: echo ok\n---\n"
+    )
+    chdir(tmp_path)
+    result = runner.invoke(main.app, ["--no-progress-bar"])
+    capsys.readouterr()
+    assert result.exit_code == 0
+    assert result.exception is None
+    assert "Configuration Error" not in result.stdout
+
+
+def test_gatorgrade_with_two_check_lists_reports_config_error(
+    chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Test that two lists of checks produce a configuration error."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n- description: One\n  command: echo one\n"
+        "---\n- description: Two\n  command: echo two\n"
+    )
+    chdir(tmp_path)
+    result = runner.invoke(main.app, ["--no-progress-bar"])
+    capsys.readouterr()
+    # a crash also exits with code 1 under the test runner, so confirm
+    # that the program exited on purpose after reporting the error
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Configuration Error" in result.stdout
+    assert "lists of checks" in result.stdout
+
+
+def test_gatorgrade_with_only_separators_reports_config_error(
+    chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Test that a file with only separators produces a configuration error."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text("---\n---\n")
+    chdir(tmp_path)
+    result = runner.invoke(main.app, ["--no-progress-bar"])
+    capsys.readouterr()
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Configuration Error" in result.stdout
+    assert "does not contain" in result.stdout
+
+
 def test_gatorgrade_with_version_flag(
     chdir: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
