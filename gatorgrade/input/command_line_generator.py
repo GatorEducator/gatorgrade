@@ -5,7 +5,12 @@ from typing import List, Union
 
 from gatorgrade.hash import compute_check_id
 
-from .checks import GatorGraderCheck, ShellCheck, validate_positive_nonzero_int
+from .checks import (
+    GatorGraderCheck,
+    ShellCheck,
+    validate_command,
+    validate_positive_nonzero_int,
+)
 from .in_file_path import CheckData
 
 EMPTY = ""
@@ -26,6 +31,7 @@ COMMAND_KEY = "command"
 CHECK_KEY = "check"
 OPTIONS_KEY = "options"
 HINT_KEY = "hint"
+SHELL_COMMAND_CHECK = "ShellCommand"
 
 CONFIG_ERROR_FMT = "- Configuration error in check '{}': {}{}{}"
 
@@ -66,6 +72,17 @@ def generate_checks(  # noqa: PLR0912
             if ol_error:
                 errors.append(
                     CONFIG_ERROR_FMT.format(desc, NEWLINE, TAB, ol_error)
+                )
+        # a check is a shell check when it has a command key or when it is
+        # labeled as a ShellCommand check, and either way it needs a command
+        if (
+            COMMAND_KEY in check_data.check
+            or check_data.check.get(CHECK_KEY) == SHELL_COMMAND_CHECK
+        ):
+            command_error = validate_command(check_data.check.get(COMMAND_KEY))
+            if command_error:
+                errors.append(
+                    CONFIG_ERROR_FMT.format(desc, NEWLINE, TAB, command_error)
                 )
     if errors:
         raise ValueError(NEWLINE.join(errors))

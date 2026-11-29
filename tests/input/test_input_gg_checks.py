@@ -665,6 +665,19 @@ def test_parse_config_shell_check_contains_command() -> None:
     assert output[0].command == "mdl ."
 
 
+def test_parse_config_rejects_missing_command(tmp_path: Path) -> None:
+    """Test to make sure that a shell check with no command gives an error."""
+    # given a configuration file with a shell check whose command has no value
+    config = tmp_path / "gatorgrade.yml"
+    config.write_text("---\n- description: Run the unit tests\n  command:\n")
+    # when parse_config is run
+    checks, error = parse_config(config)
+    # then no checks are returned and the error names the missing command
+    assert checks == []
+    assert error is not None
+    assert "missing" in error
+
+
 def test_parse_config_parses_weighted_checks() -> None:
     """Test to make sure that weighted checks are parsed correctly."""
     # given a configuration file with weighted checks

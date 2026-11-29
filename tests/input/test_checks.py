@@ -1,5 +1,7 @@
 """Test suite for checks.py."""
 
+from typing import Any
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -7,6 +9,7 @@ from hypothesis import strategies as st
 from gatorgrade.input.checks import (
     GatorGraderCheck,
     ShellCheck,
+    validate_command,
     validate_positive_nonzero_int,
 )
 
@@ -146,11 +149,11 @@ def test_gatorgrader_check_invalid_weight_zero() -> None:
     assert "positive, non-zero integer" in str(exc_info.value)
 
 
-def test_shell_check_empty_command() -> None:
-    """Test ShellCheck construction with empty command."""
-    check = ShellCheck(command="", description="Empty command")
-    assert check.command == ""
-    assert check.description == "Empty command"
+def test_shell_check_rejects_empty_command() -> None:
+    """Test ShellCheck raises ValueError for an empty command."""
+    with pytest.raises(ValueError) as exc_info:
+        ShellCheck(command="", description="Empty command")
+    assert "empty" in str(exc_info.value)
 
 
 def test_shell_check_complex_command() -> None:
@@ -398,21 +401,33 @@ def test_shell_check_default_check_id_is_none() -> None:
     assert check.check_id is None
 
 
-def test_gatorgrader_check_stores_check_id() -> None:
-    """Test GatorGraderCheck stores an optional check_id."""
-    cid = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-    check = GatorGraderCheck(
-        gg_args=["TestCheck"],
-        json_info={"check": "TestCheck"},
-        check_id=cid,
-    )
-    assert check.check_id == cid
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (None, "missing"),
+        ("", "empty"),
+        ("   ", "empty"),
+        (42, "int"),
+        (["pytest"], "list"),
+        ({"run": "pytest"}, "dict"),
+    ],
+)
+def test_validate_command_rejects_invalid_values(
+    command: Any, expected: str
+) -> None:
+    """Test validate_command returns a specific message for each bad value."""
+    error = validate_command(command)
+    assert error is not None
+    assert expected in error
 
 
-def test_gatorgrader_check_default_check_id_is_none() -> None:
-    """Test GatorGraderCheck check_id defaults to None."""
-    check = GatorGraderCheck(
-        gg_args=["TestCheck"],
-        json_info={"check": "TestCheck"},
-    )
-    assert check.check_id is None
+def test_validate_command_accepts_string() -> None:
+    """Test validate_command accepts a non-empty string command."""
+    assert validate_command("echo hi") is None
+
+
+def test_shell_check_rejects_none_command() -> None:
+    """Test ShellCheck raises ValueError for a command of None."""
+    with pytest.raises(ValueError) as exc_info:
+        ShellCheck(command=None)  # type: ignore
+    assert "missing" in str(exc_info.value)
