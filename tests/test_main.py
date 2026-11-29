@@ -974,6 +974,8 @@ def test_gatorgrade_with_missing_command_reports_config_error(
     assert isinstance(result.exception, SystemExit)
     assert "Configuration Error" in result.stdout
     assert "Run the unit tests" in result.stdout
+    assert "Traceback" not in result.stdout
+    assert "TypeError" not in result.stdout
 
 
 def test_gatorgrade_with_subcommand() -> None:
