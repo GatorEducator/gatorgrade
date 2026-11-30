@@ -2,7 +2,7 @@
 
 import subprocess
 import sys
-from typing import Any, Dict
+from typing import Any
 
 import rich
 import typer
@@ -21,18 +21,39 @@ BRIGHT_RED_STYLE = "bright_red"
 TIMEOUT_SECONDS = 300
 SETUP_DONE_MSG = "Finished!\n"
 SETUP_FAILURE_FMT = 'The set up command "{}" failed.\nExiting GatorGrade.'
+FRONT_MATTER_TYPE_ERROR_FMT = (
+    "The front matter must be a mapping of fields, but got a value of type {}."
+)
+SETUP_TYPE_ERROR_FMT = (
+    "The {} field must be a string of shell commands, one per line, "
+    "but got a value of type {}."
+)
 
 
-def run_setup(front_matter: Dict[str, Any]) -> None:
+def run_setup(front_matter: Any) -> None:
     """Run the shell set up commands and exit the program if a command fails.
 
     Args:
         front_matter: A dictionary whose 'setup' key contains the set up commands
         as a multi-line string.
 
+    Raises:
+        ValueError: If front matter is not a mapping or setup is not a string.
+
     """
+    # reject front matter that is not a mapping before reading from it
+    if not isinstance(front_matter, dict):
+        raise ValueError(
+            FRONT_MATTER_TYPE_ERROR_FMT.format(type(front_matter).__name__)
+        )
     # if setup exists in the front matter
     setup = front_matter.get(SETUP_KEY)
+    # reject a setup value that is not a string, including falsy values
+    # such as false, 0, and an empty list, before running any command
+    if setup is not None and not isinstance(setup, str):
+        raise ValueError(
+            SETUP_TYPE_ERROR_FMT.format(SETUP_KEY, type(setup).__name__)
+        )
     if setup:
         # run commands first, capturing all output and tracking the first failure
         failure_command = None
