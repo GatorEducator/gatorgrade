@@ -617,6 +617,68 @@ def test_gatorgrade_with_invalid_due_date_format(
     assert result.exit_code == 0
 
 
+def test_gatorgrade_with_list_setup_reports_config_error(
+    chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Test gatorgrade reports a configuration error for list setup."""
+    config_file = tmp_path / "list_setup.yml"
+    config_file.write_text(
+        "setup:\n"
+        "  - echo one\n"
+        "  - echo two\n"
+        "---\n"
+        "- description: test\n"
+        '  command: "echo hello"\n'
+    )
+    chdir(tmp_path)
+    result = runner.invoke(
+        main.app, ["--config", "list_setup.yml", "--no-report-history"]
+    )
+    capsys.readouterr()
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Configuration Error" in result.stdout
+    assert "setup" in result.stdout
+
+
+def test_gatorgrade_with_integer_setup_reports_config_error(
+    chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Test gatorgrade reports a configuration error for integer setup."""
+    config_file = tmp_path / "integer_setup.yml"
+    config_file.write_text(
+        'setup: 42\n---\n- description: test\n  command: "echo hello"\n'
+    )
+    chdir(tmp_path)
+    result = runner.invoke(
+        main.app, ["--config", "integer_setup.yml", "--no-report-history"]
+    )
+    capsys.readouterr()
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Configuration Error" in result.stdout
+    assert "setup" in result.stdout
+
+
+def test_gatorgrade_with_false_setup_reports_config_error(
+    chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Test gatorgrade reports a configuration error for false setup."""
+    config_file = tmp_path / "false_setup.yml"
+    config_file.write_text(
+        'setup: false\n---\n- description: test\n  command: "echo hello"\n'
+    )
+    chdir(tmp_path)
+    result = runner.invoke(
+        main.app, ["--config", "false_setup.yml", "--no-report-history"]
+    )
+    capsys.readouterr()
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Configuration Error" in result.stdout
+    assert "setup" in result.stdout
+
+
 def test_gatorgrade_with_multiple_due_date_aliases(
     chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
