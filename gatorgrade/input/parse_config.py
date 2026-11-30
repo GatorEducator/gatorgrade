@@ -483,5 +483,6 @@ def parse_config(
         TypeError,
         IndexError,
         IsADirectoryError,
+        AttributeError,
     ) as error:
         return [], str(error)
