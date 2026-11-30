@@ -249,7 +249,17 @@ setup: |
 ### Setup Commands
 
 The `setup` section runs shell commands before the checks. If a setup command
-fails, GatorGrade exits immediately.
+fails, GatorGrade exits immediately. Setup commands should be provided as a
+multiline string, with one command per line.
+
+```yaml
+setup: |
+  echo one
+  echo two
+```
+
+List-valued setup is not currently supported. See issue #219 for planned
+support.
 
 ### Project Name
 
