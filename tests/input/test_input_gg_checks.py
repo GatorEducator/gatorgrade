@@ -841,6 +841,55 @@ def test_parse_config_rejects_malformed_front_matter(
 
 
 @pytest.mark.parametrize(
+    "setup",
+    [
+        "  - echo one\n  - echo two",
+        "42",
+        "3.5",
+        "  run: echo hi",
+        "false",
+    ],
+)
+def test_parse_config_rejects_non_string_setup(
+    tmp_path: Path, setup: str
+) -> None:
+    """Test parse_config returns an error for non-string setup values."""
+    config_file = tmp_path / "invalid_setup.yml"
+    config_file.write_text(
+        f"setup:\n{setup}\n---\n- description: test\n  command: echo hello\n"
+    )
+    checks, error = parse_config(config_file)
+    assert checks == []
+    assert error is not None
+    assert "setup" in error
+
+
+def test_parse_config_converts_attribute_error_to_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test parse_config converts an AttributeError into a message."""
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(
+        "setup: |\n"
+        "  echo setup\n"
+        "---\n"
+        "- description: test\n"
+        "  command: echo hello\n"
+    )
+
+    def raise_attribute_error(data: list[object]) -> list[object]:
+        raise AttributeError("boom")
+
+    monkeypatch.setattr(
+        "gatorgrade.input.parse_config.reformat_yaml_data",
+        raise_attribute_error,
+    )
+    checks, error = parse_config(config_file)
+    assert checks == []
+    assert error == "boom"
+
+
+@pytest.mark.parametrize(
     "field_name",
     [
         "due_date",

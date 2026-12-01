@@ -5,6 +5,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from typer import Exit
 
+from gatorgrade.input import set_up_shell
 from gatorgrade.input.set_up_shell import run_setup
 
 
@@ -100,3 +101,69 @@ def test_run_setup_with_commands_property(commands: str) -> None:
         pass
     except Exception:
         pytest.fail("run_setup raised an unexpected exception")
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        ["echo one", "echo two"],
+        42,
+        3.5,
+        True,
+        False,
+        0,
+        [],
+        {"run": "echo hi"},
+    ],
+)
+def test_run_setup_rejects_non_string_setup(setup: object) -> None:
+    """Test run_setup rejects setup values that are not strings."""
+    with pytest.raises(ValueError, match="setup"):
+        run_setup({"setup": setup})
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        ["echo one", "echo two"],
+        42,
+        3.5,
+        True,
+        False,
+        0,
+        [],
+        {"run": "echo hi"},
+    ],
+)
+def test_run_setup_does_not_run_commands_for_invalid_setup(
+    setup: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test run_setup does not execute invalid setup values."""
+    calls: list[str] = []
+
+    def record_run(command: str, **kwargs: object) -> None:
+        calls.append(command)
+
+    monkeypatch.setattr(set_up_shell.subprocess, "run", record_run)
+    with pytest.raises(ValueError, match="setup"):
+        run_setup({"setup": setup})
+    assert calls == []
+
+
+@pytest.mark.parametrize("front_matter", [["setup"], 42, False, []])
+def test_run_setup_rejects_non_mapping_front_matter(
+    front_matter: object,
+) -> None:
+    """Test run_setup rejects front matter that is not a mapping."""
+    with pytest.raises(ValueError, match="front matter"):
+        run_setup(front_matter)  # type: ignore[arg-type]
+
+
+def test_run_setup_with_none_setup_does_nothing() -> None:
+    """Test run_setup ignores a setup value of None."""
+    run_setup({"setup": None})
+
+
+def test_run_setup_with_empty_string_setup_does_nothing() -> None:
+    """Test run_setup ignores an empty setup string."""
+    run_setup({"setup": ""})
