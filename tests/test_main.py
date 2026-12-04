@@ -1339,6 +1339,7 @@ def test_filter_passed_last_without_history_selects_no_checks(
     capsys.readouterr()
     assert result.exit_code == 0
     assert "No report history found; no checks selected." in result.stdout
+    assert "inspected 0 of 0 reports" in result.stdout
 
 
 def test_filter_passed_last_uses_passed_result(
@@ -1440,6 +1441,58 @@ def test_passed_history_with_gaps_and_text_filter(
     assert f"inspected {inspected} of 3 reports" in " ".join(
         result.stdout.split()
     )
+
+
+def test_passed_history_excludes_check_absent_from_newest_report(
+    chdir: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A check missing from the newest report is not selected."""
+    chdir("tests/test_assignment")
+    checks, parse_error = parse_config(Path("gatorgrade.yml"))
+    assert parse_error is None
+    history_directory = tmp_path / "history"
+    monkeypatch.setattr(
+        main, "get_report_history_directory", lambda: history_directory
+    )
+    scope = main.get_history_scope(Path("gatorgrade.yml"), None)
+    entries = (
+        [checks[0], checks[1]],
+        [checks[1]],
+    )
+    for day, report_checks in zip(
+        HISTORY_TEST_DAYS[: len(entries)], entries, strict=True
+    ):
+        report_history.save_report_history(
+            {
+                "checks": [
+                    {"check_id": check.check_id, "status": True}
+                    for check in report_checks
+                ]
+            },
+            scope,
+            history_directory,
+            current_time=datetime.datetime(
+                HISTORY_TEST_YEAR,
+                HISTORY_TEST_MONTH,
+                day,
+                tzinfo=datetime.timezone.utc,
+            ),
+        )
+    result = runner.invoke(
+        main.app,
+        [
+            "--filter-passed-last",
+            "2",
+            "--no-report-history",
+            "--no-progress-bar",
+        ],
+    )
+    assert result.exit_code == 0
+    assert "Use an if statement" in result.stdout
+    assert "Complete all TODOs" not in result.stdout
+    assert "absent from at least one" in result.stdout
 
 
 def test_filter_failed_and_passed_combined_is_accepted(

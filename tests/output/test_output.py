@@ -45,7 +45,7 @@ def test_print_historical_filter_summary_displays_report_count(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Historical filter summaries show the requested and inspected counts."""
-    output._print_historical_filter_summary(
+    output.print_historical_filter_summary(
         {
             "--filter-failed-last": 3,
             "--filter-history-reports": 2,

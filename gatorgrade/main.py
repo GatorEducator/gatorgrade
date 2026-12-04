@@ -44,7 +44,10 @@ from gatorgrade.input.parse_config import (
     parse_config,
     resolve_config_path,
 )
-from gatorgrade.output.output import run_checks
+from gatorgrade.output.output import (
+    print_historical_filter_summary,
+    run_checks,
+)
 from gatorgrade.report_history import (
     DEFAULT_HISTORY_REPORT_COUNT,
     DEFAULT_HISTORY_SIZE_MIB,
@@ -898,6 +901,7 @@ def gatorgrade(  # noqa: PLR0912, PLR0913, PLR0915
                 console.print(Rule("Filter Results", style="green"))
                 console.print()
                 console.print("No checks matched the filter; nothing to run.")
+                print_historical_filter_summary(cli_args)
                 console.print()
                 console.print(Rule(style="green"))
             else:
