@@ -2,6 +2,7 @@
 
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -663,6 +664,69 @@ def test_parse_config_shell_check_contains_command() -> None:
     # then the command should be stored in the shell check
     assert isinstance(output[0], ShellCheck)
     assert output[0].command == "mdl ."
+
+
+def test_parse_config_rejects_missing_command(tmp_path: Path) -> None:
+    """Test to make sure that a shell check with no command gives an error."""
+    # given a configuration file with a shell check whose command has no value
+    config = tmp_path / "gatorgrade.yml"
+    config.write_text("---\n- description: Run the unit tests\n  command:\n")
+    # when parse_config is run
+    checks, error = parse_config(config)
+    # then no checks are returned and the error names the missing command
+    assert checks == []
+    assert error is not None
+    assert "missing" in error
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (None, "missing"),
+        ("", "empty"),
+        ("   ", "empty"),
+        (42, "must be a string"),
+        (["pytest"], "must be a string"),
+        ({"run": "pytest"}, "must be a string"),
+    ],
+)
+def test_parse_config_rejects_each_malformed_command(
+    tmp_path: Path, command: Any, expected: str
+) -> None:
+    """Test parse_config returns an error for every malformed command shape."""
+    # given a configuration file whose command value is malformed
+    config = tmp_path / "gatorgrade.yml"
+    if command is None:
+        command_line = "  command:\n"
+    else:
+        command_line = f"  command: {command!r}\n"
+    config.write_text(
+        "---\n- description: Run the unit tests\n" + command_line
+    )
+    # when parse_config is run
+    checks, error = parse_config(config)
+    # then no checks are returned and the error describes the problem
+    assert checks == []
+    assert error is not None
+    assert expected in error
+    assert "Run the unit tests" in error
+
+
+def test_parse_config_rejects_shell_command_check_without_command(
+    tmp_path: Path,
+) -> None:
+    """Test parse_config reports a ShellCommand check with no command key."""
+    # given a configuration file labeled as a ShellCommand check with no command
+    config = tmp_path / "gatorgrade.yml"
+    config.write_text(
+        "---\n- description: Run the unit tests\n  check: ShellCommand\n"
+    )
+    # when parse_config is run
+    checks, error = parse_config(config)
+    # then no checks are returned and the error names the missing command
+    assert checks == []
+    assert error is not None
+    assert "missing" in error
 
 
 def test_parse_config_parses_weighted_checks() -> None:

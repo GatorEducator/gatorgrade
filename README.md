@@ -327,6 +327,14 @@ converted into `--directory` and `--file` arguments for GatorGrader.
 Checks at the top level run without a file context. These are useful for
 repository-wide checks or shell commands.
 
+### Shell Command Checks
+
+A shell check needs a `command` that is a non-empty string. The command is run
+in the shell. A check with a missing, empty, or non-string `command` is
+reported as a configuration error before any checks run. Adding
+`check: ShellCommand` is optional, but if you add it, the check still requires
+a `command`.
+
 ### Weight
 
 Each check can have an optional weight. The weight must be a positive integer.

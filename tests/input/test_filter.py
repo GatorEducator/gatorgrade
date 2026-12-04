@@ -452,7 +452,8 @@ class TestGetFieldValue:
 
     def test_shell_check_name_empty_when_command_empty(self) -> None:
         """ShellCheck with empty command returns empty NAME."""
-        check = _make_shell_check(command="")
+        check = _make_shell_check(command="echo hello")
+        object.__setattr__(check, "command", "")
         result = _get_field_value(check, FilterBy.NAME)
         assert result == ""
 
@@ -1035,7 +1036,7 @@ class TestNonStringMetadata:
     def test_none_command_on_shell_check(self) -> None:
         """None command on ShellCheck returns empty and does not crash."""
         check = ShellCheck(
-            command="",
+            command="echo hi",
             description="test",
             json_info={"description": "test"},
         )

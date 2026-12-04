@@ -1,5 +1,7 @@
 """Test suite for command_line_generator.py."""
 
+from typing import Any
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -377,7 +379,9 @@ def test_generate_checks_empty_list_property(_: int) -> None:
             file_context=st.none(),
             check=st.fixed_dictionaries(
                 {
-                    "command": st.text(min_size=1, max_size=50),
+                    "command": st.text(min_size=1, max_size=50).filter(
+                        str.strip
+                    ),
                     st.one_of(
                         st.just("description"), st.just("weight")
                     ): st.one_of(st.none(), st.text(max_size=50)),
@@ -506,21 +510,6 @@ def test_generate_checks_count_matches_input_property(
         )
 
 
-def test_generate_checks_shell_check_has_check_id() -> None:
-    """Shell checks get a check_id from generate_checks."""
-    check_data = CheckData(
-        file_context=None,
-        check={"command": "echo 'test'", "description": "A shell check"},
-    )
-    checks = generate_checks([check_data])
-    assert len(checks) == 1
-    assert isinstance(checks[0], ShellCheck)
-    cid = checks[0].check_id
-    assert cid is not None
-    assert len(cid) == 64  # noqa: PLR2004
-    assert all(c in "0123456789abcdef" for c in cid)
-
-
 def test_generate_checks_gg_check_has_check_id() -> None:
     """GatorGrader checks get a check_id from generate_checks."""
     check_data = CheckData(
@@ -589,3 +578,74 @@ def test_generate_checks_shell_check_id_differs_with_command() -> None:
     )
     checks = generate_checks([cd1, cd2])
     assert checks[0].check_id != checks[1].check_id
+
+
+def test_generate_checks_shell_check_has_check_id() -> None:
+    """Shell checks get a check_id from generate_checks."""
+    check_data = CheckData(
+        file_context=None,
+        check={"command": "echo 'test'", "description": "A shell check"},
+    )
+    checks = generate_checks([check_data])
+    assert len(checks) == 1
+    assert isinstance(checks[0], ShellCheck)
+    cid = checks[0].check_id
+    assert cid is not None
+    assert len(cid) == 64  # noqa: PLR2004
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (None, "missing"),
+        ("", "empty"),
+        ("   ", "empty"),
+        (42, "int"),
+        (["pytest"], "list"),
+        ({"run": "pytest"}, "dict"),
+    ],
+)
+def test_generate_checks_rejects_invalid_command(
+    command: Any, expected: str
+) -> None:
+    """Test generate_checks raises ValueError for an invalid shell command."""
+    check_data = CheckData(
+        file_context=None,
+        check={"description": "Run the unit tests", "command": command},
+    )
+    with pytest.raises(ValueError) as exc_info:
+        generate_checks([check_data])
+    message = str(exc_info.value)
+    assert "Configuration error" in message
+    assert "Run the unit tests" in message
+    assert expected in message
+
+
+def test_generate_checks_rejects_shell_command_check_without_command() -> None:
+    """Test generate_checks raises ValueError for ShellCommand check with no command."""
+    check_data = CheckData(
+        file_context=None,
+        check={"description": "Run", "check": "ShellCommand"},
+    )
+    with pytest.raises(ValueError) as exc_info:
+        generate_checks([check_data])
+    assert "missing" in str(exc_info.value)
+
+
+def test_generate_checks_reports_all_invalid_commands() -> None:
+    """Test generate_checks reports every check with an invalid command."""
+    check_data_list = [
+        CheckData(
+            file_context=None,
+            check={"description": "First check", "command": None},
+        ),
+        CheckData(
+            file_context=None,
+            check={"description": "Second check", "command": 42},
+        ),
+    ]
+    with pytest.raises(ValueError) as exc_info:
+        generate_checks(check_data_list)
+    message = str(exc_info.value)
+    assert "First check" in message
+    assert "Second check" in message

@@ -5,6 +5,9 @@ from typing import Any, List
 NEWLINE = "\n"
 WEIGHT_FIELD = "weight"
 OUTPUTLIMIT_FIELD = "outputlimit"
+COMMAND_MISSING_ERROR = "Check command is missing a value"
+COMMAND_TYPE_ERROR_FMT = "Check command must be a string, got type {}"
+COMMAND_EMPTY_ERROR = "Check command must not be empty"
 
 
 def validate_positive_nonzero_int(value: int, name: str) -> str | None:
@@ -25,6 +28,26 @@ def validate_positive_nonzero_int(value: int, name: str) -> str | None:
         return (
             f"Check {name} must be a positive, non-zero integer, got {value}"
         )
+    return None
+
+
+def validate_command(value: Any) -> str | None:
+    """Return an error message if value is not a non-empty string, else None.
+
+    Args:
+        value: The command value read from the configuration file.
+
+    Returns:
+        An error string if invalid, None if valid.
+
+    """
+    # a key with no value in the YAML file is read as None
+    if value is None:
+        return COMMAND_MISSING_ERROR
+    if not isinstance(value, str):
+        return COMMAND_TYPE_ERROR_FMT.format(type(value).__name__)
+    if not value.strip():
+        return COMMAND_EMPTY_ERROR
     return None
 
 
@@ -67,6 +90,9 @@ class ShellCheck:  # pylint: disable=too-few-public-methods
             )
             if error:
                 errors.append(error)
+        error = validate_command(command)
+        if error:
+            errors.append(error)
         # if there are any errors, raise a ValueError with all
         # of the error messages joined by newlines
         if errors:

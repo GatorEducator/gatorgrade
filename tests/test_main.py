@@ -959,6 +959,25 @@ def test_gatorgrade_with_invalid_config_file(
     assert result.exit_code != 0
 
 
+def test_gatorgrade_with_missing_command_reports_config_error(
+    chdir: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Test that a missing shell command gives a configuration error."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n- description: Run the unit tests\n  command:\n"
+    )
+    chdir(tmp_path)
+    result = runner.invoke(main.app, ["--no-progress-bar"])
+    capsys.readouterr()
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Configuration Error" in result.stdout
+    assert "Run the unit tests" in result.stdout
+    assert "Traceback" not in result.stdout
+    assert "TypeError" not in result.stdout
+
+
 def test_gatorgrade_with_subcommand() -> None:
     """Test that gatorgrade skips core logic if a subcommand is invoked."""
     result = runner.invoke(main.app, ["nonexistent-command"])
