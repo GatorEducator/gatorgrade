@@ -41,7 +41,8 @@
         "gatorgradle",
         "worktree",
         "systemprompt",
-        "socio"
+        "socio",
+        "PYTHONIOENCODING"
     ],
     "ignorePaths": [
         ".github/**",
