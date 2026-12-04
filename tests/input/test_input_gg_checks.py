@@ -36,6 +36,20 @@ def test_parse_config_returns_error_for_invalid_yaml(tmp_path: Path) -> None:
     assert error is not None
 
 
+def test_parse_config_returns_error_for_invalid_utf8(tmp_path: Path) -> None:
+    """Test parse_config returns an actionable error for invalid UTF-8."""
+    config_file = tmp_path / "invalid-encoding.yml"
+    config_file.write_bytes(b"\xff\xfe")
+
+    checks, error = parse_config(config_file)
+
+    assert checks == []
+    assert error == (
+        f"Configuration file '{config_file}' is not valid UTF-8. "
+        "Save it using UTF-8 encoding and try again."
+    )
+
+
 def test_parse_config_returns_error_for_directory() -> None:
     """Test parse_config returns an error when given a directory instead of a file."""
     # given a directory path (e.g., --config .gatorgrade instead of --config gatorgrade.yml)
@@ -103,6 +117,20 @@ def test_get_due_date_returns_none_when_missing(tmp_path: Path) -> None:
     )
     result, _ = get_due_date(config_file)
     assert result is None
+
+
+def test_get_due_date_returns_error_for_invalid_utf8(tmp_path: Path) -> None:
+    """Test get_due_date returns an actionable error for invalid UTF-8."""
+    config_file = tmp_path / "invalid-encoding.yml"
+    config_file.write_bytes(b"\xff\xfe")
+
+    result, error = get_due_date(config_file)
+
+    assert result is None
+    assert error == (
+        f"Configuration file '{config_file}' is not valid UTF-8. "
+        "Save it using UTF-8 encoding and try again."
+    )
 
 
 def test_get_due_date_handles_invalid_format(tmp_path: Path) -> None:

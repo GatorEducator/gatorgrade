@@ -33,6 +33,14 @@ VALIDATION_PHRASES_FILE_FIELD = "validation_phrases_file"
 ENV_CONFIG_DIR = "GATORGRADE_CONFIG_DIR"
 
 
+def _invalid_config_encoding_error(file: Path) -> str:
+    """Return an actionable message for configuration files not encoded as UTF-8."""
+    return (
+        f"Configuration file '{file}' is not valid UTF-8. "
+        "Save it using UTF-8 encoding and try again."
+    )
+
+
 def get_config_dir() -> Path:
     """Return the gatorgrade configuration directory.
 
@@ -397,11 +405,7 @@ def get_due_date(
     except yaml.YAMLError as e:
         return None, f"Could not parse YAML front matter: {e}"
     except UnicodeError:
-        return (
-            None,
-            f"Configuration file '{file}' is not valid UTF-8. "
-            "Save it using UTF-8 encoding and try again.",
-        )
+        return None, _invalid_config_encoding_error(file)
     except OSError as e:
         return None, f"Could not read configuration file: {e}"
 
@@ -484,11 +488,7 @@ def parse_config(
         # allow the calling function to handle the empty list
         return [], None
     except UnicodeError:
-        return (
-            [],
-            f"Configuration file '{file}' is not valid UTF-8. "
-            "Save it using UTF-8 encoding and try again.",
-        )
+        return [], _invalid_config_encoding_error(file)
     except (
         yaml.YAMLError,
         ValueError,
