@@ -2,11 +2,13 @@
 
 import tempfile
 from pathlib import Path
+from typing import Any, Dict, List
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from gatorgrade.input import in_file_path
 from gatorgrade.input.checks import GatorGraderCheck, ShellCheck
 from gatorgrade.input.in_file_path import reformat_yaml_data
 from gatorgrade.input.parse_config import (
@@ -761,9 +763,179 @@ def test_parse_config_invalid_yaml_returns_error_property(
 
 
 def test_reformat_yaml_data_with_empty_list() -> None:
-    """Test reformat_yaml_data raises IndexError with an empty list."""
-    with pytest.raises(IndexError):
+    """Test reformat_yaml_data raises ValueError with an empty list."""
+    with pytest.raises(ValueError, match="does not contain a list of checks"):
         reformat_yaml_data([])
+
+
+def test_reformat_yaml_data_ignores_trailing_separator() -> None:
+    """Test reformat_yaml_data ignores a trailing separator."""
+    checks = [{"description": "One", "command": "echo one"}]
+    result = reformat_yaml_data([checks, None])
+    assert len(result) == 1
+    assert result[0].check == checks[0]
+    assert result[0].file_context is None
+
+
+def test_reformat_yaml_data_ignores_trailing_separator_after_front_matter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test reformat_yaml_data ignores a separator after front matter."""
+    calls: List[Dict[str, Any]] = []
+    monkeypatch.setattr(in_file_path, "run_setup", calls.append)
+    front_matter = {"setup": "echo hi"}
+    checks = [{"description": "One", "command": "echo one"}]
+    result = reformat_yaml_data([front_matter, checks, None])
+    assert calls == [front_matter]
+    assert len(result) == 1
+
+
+def test_reformat_yaml_data_ignores_leading_separator_before_front_matter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test reformat_yaml_data finds front matter after an empty document."""
+    calls: List[Dict[str, Any]] = []
+    monkeypatch.setattr(in_file_path, "run_setup", calls.append)
+    front_matter = {"setup": "echo hi"}
+    checks = [{"description": "One", "command": "echo one"}]
+    result = reformat_yaml_data([None, front_matter, checks])
+    assert calls == [front_matter]
+    assert len(result) == 1
+
+
+def test_reformat_yaml_data_rejects_two_check_lists() -> None:
+    """Test reformat_yaml_data rejects two lists of checks."""
+    checks = [{"description": "One", "command": "echo one"}]
+    with pytest.raises(ValueError, match="2 lists of checks"):
+        reformat_yaml_data([checks, checks])
+
+
+def test_reformat_yaml_data_rejects_sequence_front_matter() -> None:
+    """Test reformat_yaml_data rejects front matter written as a list."""
+    checks = [{"description": "One", "command": "echo one"}]
+    with pytest.raises(ValueError, match="2 lists of checks"):
+        reformat_yaml_data([["echo one"], checks])
+
+
+def test_reformat_yaml_data_rejects_separators_only() -> None:
+    """Test reformat_yaml_data rejects a file that contains only separators."""
+    with pytest.raises(ValueError, match="does not contain a list of checks"):
+        reformat_yaml_data([None, None])
+
+
+def test_reformat_yaml_data_rejects_front_matter_without_checks() -> None:
+    """Test reformat_yaml_data rejects front matter with no checks."""
+    with pytest.raises(ValueError, match="does not contain a list of checks"):
+        reformat_yaml_data([{"setup": "echo hi"}])
+
+
+def test_reformat_yaml_data_rejects_non_list_checks() -> None:
+    """Test reformat_yaml_data rejects checks that are not a YAML list."""
+    with pytest.raises(ValueError, match="value of type str"):
+        reformat_yaml_data([{"setup": "echo hi"}, "hello"])
+
+
+def test_reformat_yaml_data_runs_setup_with_front_matter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test reformat_yaml_data passes the front matter to run_setup."""
+    calls: List[Dict[str, Any]] = []
+    monkeypatch.setattr(in_file_path, "run_setup", calls.append)
+    front_matter = {"setup": "echo hi"}
+    checks = [{"description": "One", "command": "echo one"}]
+    result = reformat_yaml_data([front_matter, checks])
+    assert calls == [front_matter]
+    assert len(result) == 1
+    assert result[0].check == checks[0]
+
+
+def test_reformat_yaml_data_skips_setup_when_structure_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test reformat_yaml_data skips setup for an invalid structure."""
+    calls: List[Dict[str, Any]] = []
+    monkeypatch.setattr(in_file_path, "run_setup", calls.append)
+    checks = [{"description": "One", "command": "echo one"}]
+    with pytest.raises(ValueError):
+        reformat_yaml_data([{"setup": "echo hi"}, checks, checks])
+    assert calls == []
+
+
+def test_reformat_yaml_data_does_not_modify_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test reformat_yaml_data leaves the list of YAML documents unchanged."""
+    monkeypatch.setattr(in_file_path, "run_setup", lambda _: None)
+    front_matter = {"setup": "echo hi"}
+    checks = [{"description": "One", "command": "echo one"}]
+    data = [front_matter, checks]
+    reformat_yaml_data(data)
+    assert data == [front_matter, checks]
+
+
+def test_parse_config_trailing_separator_returns_checks(
+    tmp_path: Path,
+) -> None:
+    """Test parse_config returns checks when a separator ends the file."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n- description: A check\n  command: echo ok\n---\n"
+    )
+    checks, error = parse_config(config_file)
+    assert error is None
+    assert len(checks) == 1
+    assert isinstance(checks[0], ShellCheck)
+    assert checks[0].command == "echo ok"
+
+
+def test_parse_config_double_separator_before_front_matter_returns_checks(
+    tmp_path: Path,
+) -> None:
+    """Test parse_config finds front matter after a doubled separator."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n---\nname: Lab\n---\n- description: A check\n  command: echo ok\n"
+    )
+    checks, error = parse_config(config_file)
+    assert error is None
+    assert len(checks) == 1
+    assert isinstance(checks[0], ShellCheck)
+    assert checks[0].command == "echo ok"
+
+
+def test_parse_config_two_check_lists_returns_error(tmp_path: Path) -> None:
+    """Test parse_config returns an error for two lists of checks."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n- description: One\n  command: echo one\n"
+        "---\n- description: Two\n  command: echo two\n"
+    )
+    checks, error = parse_config(config_file)
+    assert checks == []
+    assert error is not None
+    assert "2 lists of checks" in error
+
+
+def test_parse_config_separators_only_returns_error(tmp_path: Path) -> None:
+    """Test parse_config returns an error for a file of only separators."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text("---\n---\n")
+    checks, error = parse_config(config_file)
+    assert checks == []
+    assert error is not None
+    assert "does not contain a list of checks" in error
+
+
+def test_parse_config_front_matter_without_checks_returns_error(
+    tmp_path: Path,
+) -> None:
+    """Test parse_config returns an error for front matter with no checks."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text("setup: |\n  echo hi\n")
+    checks, error = parse_config(config_file)
+    assert checks == []
+    assert error is not None
+    assert "does not contain a list of checks" in error
 
 
 def test_get_project_name_returns_name_when_specified(tmp_path: Path) -> None:
