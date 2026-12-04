@@ -617,7 +617,9 @@ def test_gatorgrade_with_two_check_lists_reports_config_error(
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit)
     assert "Configuration Error" in result.stdout
-    assert "lists of checks" in result.stdout
+    # the message wraps at the terminal width, so compare without line breaks
+    output = " ".join(result.stdout.split())
+    assert "lists of checks" in output
 
 
 def test_gatorgrade_with_only_separators_reports_config_error(
@@ -632,7 +634,9 @@ def test_gatorgrade_with_only_separators_reports_config_error(
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit)
     assert "Configuration Error" in result.stdout
-    assert "does not contain" in result.stdout
+    # the message wraps at the terminal width, so compare without line breaks
+    output = " ".join(result.stdout.split())
+    assert "does not contain" in output
 
 
 def test_gatorgrade_with_version_flag(
