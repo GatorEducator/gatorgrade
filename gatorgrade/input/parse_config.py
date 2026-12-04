@@ -133,7 +133,7 @@ def get_project_name(file: Path) -> str | None:
             parsed_yaml_file[0], dict
         ):
             return parsed_yaml_file[0].get(NAME_FIELD, None)
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeError):
         pass
     return None
 
@@ -162,7 +162,7 @@ def get_auto_hint_model(file: Path) -> str | None:
             parsed_yaml_file[0], dict
         ):
             return parsed_yaml_file[0].get(AUTO_HINT_MODEL_FIELD, None)
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeError):
         pass
     return None
 
@@ -196,7 +196,7 @@ def get_system_prompt_file(file: Path) -> str | None:
             parsed_yaml_file[0], dict
         ):
             return parsed_yaml_file[0].get(SYSTEM_PROMPT_FILE_FIELD, None)
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeError):
         pass
     return None
 
@@ -230,7 +230,7 @@ def get_validation_phrases_file(file: Path) -> str | None:
             parsed_yaml_file[0], dict
         ):
             return parsed_yaml_file[0].get(VALIDATION_PHRASES_FILE_FIELD, None)
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeError):
         pass
     return None
 
@@ -341,7 +341,7 @@ def get_due_date_aliases_present(file: Path) -> list[str]:
         return result
     # if there was a parsing exception, then return the
     # current state of the list, which should be empty
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeError):
         return result
 
 
@@ -396,6 +396,12 @@ def get_due_date(
     # report the error(s) that occurred when parsing the YAML file
     except yaml.YAMLError as e:
         return None, f"Could not parse YAML front matter: {e}"
+    except UnicodeError:
+        return (
+            None,
+            f"Configuration file '{file}' is not valid UTF-8. "
+            "Save it using UTF-8 encoding and try again.",
+        )
     except OSError as e:
         return None, f"Could not read configuration file: {e}"
 
@@ -422,7 +428,7 @@ def has_due_date_field(file: Path) -> bool:
         ):
             return False
         return any(alias in parsed_yaml_file[0] for alias in DUE_DATE_ALIASES)
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeError):
         return False
 
 
@@ -477,6 +483,12 @@ def parse_config(
         # parsing process did not return a list with content;
         # allow the calling function to handle the empty list
         return [], None
+    except UnicodeError:
+        return (
+            [],
+            f"Configuration file '{file}' is not valid UTF-8. "
+            "Save it using UTF-8 encoding and try again.",
+        )
     except (
         yaml.YAMLError,
         ValueError,
