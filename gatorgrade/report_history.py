@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -46,6 +47,12 @@ FILTER_CLI_ARGUMENTS = (
     "--filter-failed-last",
     "--filter-passed-last",
 )
+STATUS_NO_HISTORY = "no_history"
+STATUS_INSUFFICIENT_HISTORY = "insufficient_history"
+STATUS_OK = "ok"
+_CLASS_PASSED = "passed"
+_CLASS_FAILED = "failed"
+_CLASS_MISSING = "missing"
 
 
 def get_report_history_directory() -> Path:
@@ -365,3 +372,186 @@ def get_all_check_ids(
             if isinstance(check_id, str) and check_id:
                 all_ids.add(check_id)
     return all_ids
+
+
+@dataclass(frozen=True)
+class PassedCheckResult:
+    """Outcome of evaluating "passed in all of the newest N reports".
+
+    Attributes:
+        status: One of no_history, insufficient_history, or ok.
+        requested: Number of reports the person asked to inspect.
+        inspected: Number of reports actually inspected.
+        available: Total number of in-scope reports in the history.
+        passed_ids: Checks present and passing in every inspected report.
+        failed_ids: Checks that failed in at least one inspected report.
+        missing_ids: Checks absent (or with an unusable status) in at
+            least one inspected report and never recorded as failed.
+        malformed_entries: Count of unusable entries that were ignored.
+        filtered_reports: Inspected reports that came from filtered runs.
+        warnings: Human-readable warnings about the evaluation.
+
+    """
+
+    status: str
+    requested: int
+    inspected: int
+    available: int
+    passed_ids: frozenset[str] = frozenset()
+    failed_ids: frozenset[str] = frozenset()
+    missing_ids: frozenset[str] = frozenset()
+    malformed_entries: int = 0
+    filtered_reports: int = 0
+    warnings: tuple[str, ...] = ()
+
+
+def _statuses_by_check(
+    report: dict[str, Any],
+) -> tuple[dict[str, list[bool | None]], int]:
+    """Map each check ID to its statuses in one report.
+
+    A status of None means the entry had an unusable status and
+    therefore provides no evidence of a pass. Entries without a usable
+    check ID are skipped. Both cases count as malformed.
+    """
+    statuses: dict[str, list[bool | None]] = {}
+    malformed = 0
+    for check in report.get(CHECKS_KEY, []):
+        check_id = check.get(CHECK_ID_KEY) if isinstance(check, dict) else None
+        if not isinstance(check_id, str) or not check_id:
+            malformed += 1
+            continue
+        raw_status = check.get(STATUS_KEY)
+        usable_status: bool | None = None
+        if isinstance(raw_status, bool):
+            usable_status = raw_status
+        else:
+            malformed += 1
+        statuses.setdefault(check_id, []).append(usable_status)
+    return statuses, malformed
+
+
+def _classify_check(
+    occurrences: list[list[bool | None] | None],
+) -> str:
+    """Classify one check from its statuses in each inspected report.
+
+    Args:
+        occurrences: One entry per inspected report; None when the
+            check is absent from that report, otherwise the list of
+            statuses (one per duplicate entry).
+
+    Returns:
+        failed if any usable status is False (a failure outweighs
+        absence); missing if absent or unusable anywhere; otherwise
+        passed.
+
+    """
+    for occurrence in occurrences:
+        if occurrence is not None and False in occurrence:
+            return _CLASS_FAILED
+    for occurrence in occurrences:
+        if occurrence is None or None in occurrence:
+            return _CLASS_MISSING
+    return _CLASS_PASSED
+
+
+def get_passed_check_ids(
+    history_directory: Path,
+    scope: str,
+    report_count: int,
+    candidate_ids: set[str] | None = None,
+) -> PassedCheckResult:
+    """Return checks that appear and pass in every one of the newest N reports.
+
+    Absence is never a pass: a check missing from any selected report,
+    or with an unusable status, is reported as missing. A failure in
+    any report, or in any duplicate entry, makes the check failed.
+    With fewer than N reports available, nothing is selected.
+
+    Args:
+        history_directory: Directory holding the report history.
+        scope: Project scope identifier.
+        report_count: Number of newest reports that must all show a pass.
+        candidate_ids: Optional current check IDs. When given, results
+            are limited to these IDs and any that never appear in
+            history are reported as missing.
+
+    Returns:
+        A PassedCheckResult describing the evaluation.
+
+    """
+    all_reports = load_history_reports(history_directory, scope)
+    available = len(all_reports)
+    reports = all_reports[:report_count]
+    if not reports:
+        return PassedCheckResult(
+            STATUS_NO_HISTORY,
+            report_count,
+            0,
+            available,
+            warnings=("No report history found; no checks selected.",),
+        )
+    if len(reports) < report_count:
+        return PassedCheckResult(
+            STATUS_INSUFFICIENT_HISTORY,
+            report_count,
+            len(reports),
+            available,
+            warnings=(
+                f"Requested {report_count} reports but only {len(reports)} "
+                "exist; no checks selected.",
+            ),
+        )
+    per_report: list[dict[str, list[bool | None]]] = []
+    malformed = 0
+    for payload in reports:
+        statuses, bad_entries = _statuses_by_check(payload[HISTORY_REPORT_KEY])
+        per_report.append(statuses)
+        malformed += bad_entries
+    universe: set[str] = set().union(*per_report)
+    if candidate_ids is not None:
+        universe |= candidate_ids
+    passed: set[str] = set()
+    failed: set[str] = set()
+    missing: set[str] = set()
+    for check_id in universe:
+        classification = _classify_check(
+            [report_statuses.get(check_id) for report_statuses in per_report]
+        )
+        if classification == _CLASS_FAILED:
+            failed.add(check_id)
+        elif classification == _CLASS_MISSING:
+            missing.add(check_id)
+        else:
+            passed.add(check_id)
+    if candidate_ids is not None:
+        passed &= candidate_ids
+        failed &= candidate_ids
+        missing &= candidate_ids
+    filtered = sum(1 for payload in reports if _payload_was_filtered(payload))
+    warnings: list[str] = []
+    if malformed:
+        warnings.append(f"Ignored {malformed} malformed history entries.")
+    if missing:
+        reason = (
+            f" ({filtered} of the inspected reports came from filtered runs)"
+            if filtered
+            else ""
+        )
+        warnings.append(
+            f"{len(missing)} check(s) were absent from at least one of the "
+            f"{len(reports)} reports{reason}; they were not treated as passed."
+        )
+    return PassedCheckResult(
+        STATUS_OK,
+        report_count,
+        len(reports),
+        available,
+        frozenset(passed),
+        frozenset(failed),
+        frozenset(missing),
+        malformed,
+        filtered,
+        tuple(warnings),
+    )
