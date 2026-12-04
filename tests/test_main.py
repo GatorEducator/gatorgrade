@@ -1,6 +1,7 @@
 """Tests for the main file of the project."""
 
 import builtins
+import datetime
 import io
 import os
 import re
@@ -19,6 +20,9 @@ from gatorgrade.input.parse_config import parse_config
 runner = CliRunner()
 
 ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+HISTORY_TEST_YEAR = 2026
+HISTORY_TEST_MONTH = 1
+HISTORY_TEST_DAYS = (1, 2, 3)
 
 
 def patch_open(
@@ -1310,13 +1314,13 @@ def test_print_verbose_info_skips_filter_query_when_not_set() -> None:
     assert "Filter query:" not in plain
 
 
-def test_filter_passed_last_without_history_runs_all_checks(
+def test_filter_passed_last_without_history_selects_no_checks(
     chdir: Any,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """--filter-passed-last without history runs all checks."""
+    """--filter-passed-last without history displays a warning."""
     chdir("tests/test_assignment")
     history_directory = tmp_path / "history"
     history_directory.mkdir()
@@ -1333,8 +1337,109 @@ def test_filter_passed_last_without_history_runs_all_checks(
         ["--filter-passed-last", "5", "--no-progress-bar"],
     )
     capsys.readouterr()
-    print(result.stdout)  # noqa: T201
     assert result.exit_code == 0
+    assert "No report history found; no checks selected." in result.stdout
+
+
+def test_filter_passed_last_uses_passed_result(
+    chdir: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Passed filtering uses the result and intersects failed IDs."""
+    chdir("tests/test_assignment")
+    passed_result = report_history.PassedCheckResult(
+        status=report_history.STATUS_OK,
+        requested=1,
+        inspected=1,
+        available=2,
+        passed_ids=frozenset({"passed", "both"}),
+        warnings=("History warning.",),
+    )
+    selected: list[set[str]] = []
+    monkeypatch.setattr(
+        main, "get_passed_check_ids", lambda *args: passed_result
+    )
+    monkeypatch.setattr(
+        main, "get_failed_check_ids", lambda *args: ({"both", "failed"}, 1, 2)
+    )
+    monkeypatch.setattr(
+        main,
+        "filter_checks_by_failed_ids",
+        lambda checks, ids: selected.append(ids) or [],
+    )
+    result = runner.invoke(
+        main.app,
+        [
+            "--filter-passed-last",
+            "1",
+            "--filter-failed-last",
+            "1",
+            "--no-progress-bar",
+        ],
+    )
+    assert result.exit_code == 0
+    assert selected == [{"both"}]
+    assert "History warning." in result.stdout
+
+
+@pytest.mark.parametrize("include_failed", [False, True])
+def test_passed_history_with_gaps_and_text_filter(
+    chdir: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    include_failed: bool,
+) -> None:
+    """Only checks passing in every required report survive CLI filters."""
+    chdir("tests/test_assignment")
+    checks, parse_error = parse_config(Path("gatorgrade.yml"))
+    assert parse_error is None
+    history_directory = tmp_path / "history"
+    monkeypatch.setattr(
+        main, "get_report_history_directory", lambda: history_directory
+    )
+    scope = main.get_history_scope(Path("gatorgrade.yml"), None)
+    entries = (
+        [{"check_id": checks[1].check_id, "status": False}],
+        [
+            {"check_id": checks[0].check_id, "status": True},
+            {"check_id": checks[1].check_id, "status": True},
+        ],
+        [{"check_id": checks[1].check_id, "status": True}],
+    )
+    for day, report_checks in zip(HISTORY_TEST_DAYS, entries, strict=True):
+        report_history.save_report_history(
+            {"checks": report_checks},
+            scope,
+            history_directory,
+            current_time=datetime.datetime(
+                HISTORY_TEST_YEAR,
+                HISTORY_TEST_MONTH,
+                day,
+                tzinfo=datetime.timezone.utc,
+            ),
+        )
+    arguments = [
+        "--filter-passed-last",
+        "2",
+        "--filter-query",
+        "if",
+        "--filter-by",
+        "DESCRIPTION",
+        "--no-report-history",
+        "--no-progress-bar",
+    ]
+    if include_failed:
+        arguments.extend(["--filter-failed-last", "3"])
+    result = runner.invoke(main.app, arguments)
+    assert result.exit_code == 0
+    assert "Use an if statement" in result.stdout
+    assert "Complete all TODOs" not in result.stdout
+    assert "absent from at least one" in result.stdout
+    assert "Selected from 1 check(s)" in result.stdout
+    inspected = "3" if include_failed else "2"
+    assert f"inspected {inspected} of 3 reports" in " ".join(
+        result.stdout.split()
+    )
 
 
 def test_filter_failed_and_passed_combined_is_accepted(

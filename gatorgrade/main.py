@@ -49,9 +49,9 @@ from gatorgrade.report_history import (
     DEFAULT_HISTORY_REPORT_COUNT,
     DEFAULT_HISTORY_SIZE_MIB,
     filter_checks_by_failed_ids,
-    get_all_check_ids,
     get_failed_check_ids,
     get_history_scope,
+    get_passed_check_ids,
     get_report_history_directory,
 )
 from gatorgrade.resolve import (
@@ -822,38 +822,29 @@ def gatorgrade(  # noqa: PLR0912, PLR0913, PLR0915
                         )
                         history_reports_inspected = failed_inspected
                         historical_check_ids = failed_ids
-                    # get the passed check IDs by extracting
-                    # all of the checks from the history and then
-                    # using the information about the failed checks
-                    # to indirectly determine which checks passed
+                    # get checks that passed in every requested report
                     if filter_passed_last is not None:
                         reports_dir = get_report_history_directory()
-                        all_ids = get_all_check_ids(
+                        passed_result = get_passed_check_ids(
                             reports_dir,
                             history_scope,
                             filter_passed_last,
+                            {check.check_id for check in checks},
                         )
-                        (
-                            passed_failed_ids,
-                            passed_inspected,
-                            passed_total_reports,
-                        ) = get_failed_check_ids(
-                            reports_dir,
-                            history_scope,
-                            filter_passed_last,
-                        )
-                        passed_ids = all_ids - passed_failed_ids
+                        passed_ids = set(passed_result.passed_ids)
+                        for warning in passed_result.warnings:
+                            console.print(f"[yellow]Warning: {warning}[/]")
                         if historical_check_ids is not None:
                             historical_check_ids &= passed_ids
                         else:
                             historical_check_ids = passed_ids
                         # use the larger inspection count for display
                         history_reports_inspected = max(
-                            history_reports_inspected, passed_inspected
+                            history_reports_inspected, passed_result.inspected
                         )
                         # set total when there is no failed-last path
                         if history_reports_total == 0:
-                            history_reports_total = passed_total_reports
+                            history_reports_total = passed_result.available
                 except (OSError, TypeError, ValueError) as error:
                     console.print(
                         "[yellow]Warning: Could not read report history. "
