@@ -790,6 +790,19 @@ def test_reformat_yaml_data_ignores_trailing_separator_after_front_matter(
     assert len(result) == 1
 
 
+def test_reformat_yaml_data_ignores_leading_separator_before_front_matter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test reformat_yaml_data finds front matter after an empty document."""
+    calls: List[Dict[str, Any]] = []
+    monkeypatch.setattr(in_file_path, "run_setup", calls.append)
+    front_matter = {"setup": "echo hi"}
+    checks = [{"description": "One", "command": "echo one"}]
+    result = reformat_yaml_data([None, front_matter, checks])
+    assert calls == [front_matter]
+    assert len(result) == 1
+
+
 def test_reformat_yaml_data_rejects_two_check_lists() -> None:
     """Test reformat_yaml_data rejects two lists of checks."""
     checks = [{"description": "One", "command": "echo one"}]
@@ -867,6 +880,21 @@ def test_parse_config_trailing_separator_returns_checks(
     config_file = tmp_path / "gatorgrade.yml"
     config_file.write_text(
         "---\n- description: A check\n  command: echo ok\n---\n"
+    )
+    checks, error = parse_config(config_file)
+    assert error is None
+    assert len(checks) == 1
+    assert isinstance(checks[0], ShellCheck)
+    assert checks[0].command == "echo ok"
+
+
+def test_parse_config_double_separator_before_front_matter_returns_checks(
+    tmp_path: Path,
+) -> None:
+    """Test parse_config finds front matter after a doubled separator."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "---\n---\nname: Lab\n---\n- description: A check\n  command: echo ok\n"
     )
     checks, error = parse_config(config_file)
     assert error is None

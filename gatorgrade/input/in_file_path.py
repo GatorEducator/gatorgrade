@@ -53,15 +53,14 @@ def reformat_yaml_data(data: List[Any]) -> List[CheckData]:
     """Reformat the raw data from a YAML file into a list of tuples."""
     reformatted_data: List[CheckData] = []
     front_matter = None
-    remaining = data
+    # empty documents come from stray separators and are ignored
+    documents = [document for document in data if document is not None]
     # the first document is front matter with the setup commands
     # only when it is a mapping, regardless of the number of documents
-    if data and isinstance(data[0], dict):
-        front_matter = data[0]
+    if documents and isinstance(documents[0], dict):
+        front_matter = documents[0]
         # removes the setup commands
-        remaining = data[1:]
-    # empty documents come from stray separators and are ignored
-    documents = [document for document in remaining if document is not None]
+        documents = documents[1:]
     if not documents:
         raise ValueError(NO_CHECKS_ERROR)
     if len(documents) > 1:
