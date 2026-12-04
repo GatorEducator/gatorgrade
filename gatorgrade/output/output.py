@@ -213,7 +213,7 @@ def _truncate_diagnostic(diagnostic: str, limit: int | None) -> str:
     return NEWLINE.join(truncated) + TRUNCATED_MSG.format(total, limit)
 
 
-def _print_historical_filter_summary(cli_args: dict | None) -> None:
+def print_historical_filter_summary(cli_args: dict | None) -> None:
     """Print historical filtering details when that selector was used."""
     if cli_args is None:
         return
@@ -1210,7 +1210,7 @@ def run_checks(  # noqa: PLR0912, PLR0913, PLR0915
         # --> if filtering was active, show the historical filter
         #     summary first (status filtering runs before text
         #     filtering), then the query filter reminder line
-        _print_historical_filter_summary(cli_args)
+        print_historical_filter_summary(cli_args)
         if cli_args is not None and cli_args.get(FILTER_QUERY_KEY):
             fq = cli_args[FILTER_QUERY_KEY]
             fm = cli_args.get(FILTER_MODE_KEY, "")
@@ -1329,7 +1329,7 @@ def run_checks(  # noqa: PLR0912, PLR0913, PLR0915
         # --> if filtering was active, show the historical filter
         #     summary first (status filtering runs before text
         #     filtering), then the query filter reminder line
-        _print_historical_filter_summary(cli_args)
+        print_historical_filter_summary(cli_args)
         if cli_args is not None and cli_args.get(FILTER_QUERY_KEY):
             fq = cli_args[FILTER_QUERY_KEY]
             fm = cli_args.get(FILTER_MODE_KEY, "")

@@ -26,6 +26,7 @@ from gatorgrade.report_history import (
     get_all_check_ids,
     get_failed_check_ids,
     get_history_scope,
+    get_passed_check_ids,
     load_history_reports,
     prune_report_history,
     save_report_history,
@@ -34,6 +35,9 @@ from gatorgrade.report_history import (
 UTC = datetime.timezone.utc
 EXPECTED_RETAINED_REPORTS = 2
 EXPECTED_INSPECTED_REPORTS = 2
+EXPECTED_AVAILABLE_REPORTS = 3
+EXPECTED_MALFORMED_ENTRIES = 4
+PASSED_SCOPE = "passed-scope"
 
 
 def _report(
@@ -48,6 +52,21 @@ def _report(
     if api_key is not None:
         report["cli_args"] = {"--auto-hint-api-key": api_key}
     return report
+
+
+def _save_checks(
+    tmp_path: Path,
+    checks: list[Any],
+    day: int,
+    **extra: Any,
+) -> Path:
+    """Save one history report on the given January 2026 day."""
+    return save_report_history(
+        {"checks": checks, **extra},
+        scope=PASSED_SCOPE,
+        history_directory=tmp_path,
+        current_time=datetime.datetime(2026, 1, day, tzinfo=UTC),
+    )
 
 
 def test_history_internal_helpers_handle_files_and_timestamps(
@@ -384,3 +403,204 @@ def test_load_history_file_returns_none_for_non_list_checks(
     )
     result = _load_history_file(path, "s")
     assert result is None
+
+
+def test_absent_from_newest_is_missing_not_passed(tmp_path: Path) -> None:
+    """Regression: a check absent from the newest report is not a pass."""
+    _save_checks(tmp_path, [{"check_id": "check-a", "status": True}], 1)
+    _save_checks(tmp_path, [{"check_id": "check-b", "status": True}], 2)
+    result = get_passed_check_ids(
+        tmp_path, PASSED_SCOPE, 2, {"check-a", "check-b"}
+    )
+    assert "check-a" not in result.passed_ids
+    assert result.missing_ids == {"check-a", "check-b"}
+    assert result.warnings
+
+
+def test_present_and_passing_everywhere_is_selected(tmp_path: Path) -> None:
+    """A check that passes in every inspected report is selected."""
+    for day in (1, 2):
+        _save_checks(tmp_path, [{"check_id": "a", "status": True}], day)
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 2)
+    assert result.passed_ids == {"a"}
+    assert result.status == "ok"
+    assert result.inspected == EXPECTED_INSPECTED_REPORTS
+
+
+def test_failure_in_any_report_is_failed(tmp_path: Path) -> None:
+    """A failure in any inspected report excludes the check."""
+    _save_checks(tmp_path, [{"check_id": "a", "status": False}], 1)
+    _save_checks(tmp_path, [{"check_id": "a", "status": True}], 2)
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 2)
+    assert result.failed_ids == {"a"}
+    assert not result.passed_ids
+
+
+def test_failure_outweighs_absence(tmp_path: Path) -> None:
+    """A check that failed in one report and is absent from another is failed."""
+    _save_checks(tmp_path, [{"check_id": "a", "status": False}], 1)
+    _save_checks(tmp_path, [{"check_id": "b", "status": True}], 2)
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 2)
+    assert "a" in result.failed_ids
+    assert "a" not in result.missing_ids
+
+
+def test_duplicate_ids_must_all_pass(tmp_path: Path) -> None:
+    """Every duplicate entry for an ID must pass."""
+    _save_checks(
+        tmp_path,
+        [
+            {"check_id": "a", "status": True},
+            {"check_id": "a", "status": False},
+        ],
+        1,
+    )
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1)
+    assert result.failed_ids == {"a"}
+
+
+def test_duplicate_ids_all_passing_is_selected(tmp_path: Path) -> None:
+    """Duplicates that all pass still count as a pass."""
+    _save_checks(
+        tmp_path,
+        [
+            {"check_id": "a", "status": True},
+            {"check_id": "a", "status": True},
+        ],
+        1,
+    )
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1)
+    assert result.passed_ids == {"a"}
+
+
+def test_malformed_entries_are_counted_and_not_passes(
+    tmp_path: Path,
+) -> None:
+    """Malformed entries are counted and never treated as passes."""
+    _save_checks(
+        tmp_path,
+        [
+            "junk",
+            {"check_id": "a", "status": "yes"},
+            {"check_id": "b"},
+            {"check_id": "", "status": True},
+        ],
+        1,
+    )
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1, {"a", "b"})
+    assert result.malformed_entries == EXPECTED_MALFORMED_ENTRIES
+    assert not result.passed_ids
+    assert result.missing_ids == {"a", "b"}
+    assert any("malformed" in warning for warning in result.warnings)
+
+
+def test_no_history_selects_nothing(tmp_path: Path) -> None:
+    """An empty history directory selects nothing."""
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1, {"a"})
+    assert result.status == "no_history"
+    assert result.inspected == 0
+    assert not result.passed_ids
+    assert result.warnings
+
+
+def test_insufficient_history_selects_nothing(tmp_path: Path) -> None:
+    """Fewer reports than requested selects nothing."""
+    _save_checks(tmp_path, [{"check_id": "a", "status": True}], 1)
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 2, {"a"})
+    assert result.status == "insufficient_history"
+    assert result.inspected == 1
+    assert result.available == 1
+    assert not result.passed_ids
+    assert result.warnings
+
+
+def test_check_new_to_config_is_missing(tmp_path: Path) -> None:
+    """A candidate check that never appears in history is missing."""
+    _save_checks(tmp_path, [{"check_id": "a", "status": True}], 1)
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1, {"a", "new"})
+    assert result.passed_ids == {"a"}
+    assert result.missing_ids == {"new"}
+
+
+def test_results_are_limited_to_candidate_ids(tmp_path: Path) -> None:
+    """IDs in history but not in the current config are not returned."""
+    _save_checks(
+        tmp_path,
+        [
+            {"check_id": "a", "status": True},
+            {"check_id": "old", "status": True},
+        ],
+        1,
+    )
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1, {"a"})
+    assert result.passed_ids == {"a"}
+
+
+def test_without_candidate_ids_uses_history_ids(tmp_path: Path) -> None:
+    """With no candidate IDs, results come from the history alone."""
+    _save_checks(
+        tmp_path,
+        [
+            {"check_id": "a", "status": True},
+            {"check_id": "b", "status": False},
+        ],
+        1,
+    )
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1)
+    assert result.passed_ids == {"a"}
+    assert result.failed_ids == {"b"}
+
+
+def test_only_newest_n_reports_are_inspected(tmp_path: Path) -> None:
+    """Reports older than the newest N do not affect the result."""
+    _save_checks(tmp_path, [{"check_id": "a", "status": False}], 1)
+    _save_checks(tmp_path, [{"check_id": "a", "status": True}], 2)
+    _save_checks(tmp_path, [{"check_id": "a", "status": True}], 3)
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 2)
+    assert result.passed_ids == {"a"}
+    assert result.inspected == EXPECTED_INSPECTED_REPORTS
+    assert result.available == EXPECTED_AVAILABLE_REPORTS
+
+
+def test_filtered_report_is_flagged(tmp_path: Path) -> None:
+    """A report from a filtered run is counted and named in the warning."""
+    _save_checks(
+        tmp_path,
+        [{"check_id": "a", "status": True}],
+        1,
+        cli_args={"--filter-query": "x"},
+    )
+    _save_checks(tmp_path, [], 2)
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 2, {"a"})
+    assert result.filtered_reports == 1
+    assert "a" in result.missing_ids
+    assert any("filtered" in warning for warning in result.warnings)
+
+
+def test_filtered_flag_falls_back_to_cli_args_for_old_files(
+    tmp_path: Path,
+) -> None:
+    """Files saved without the filtered metadata still report filtering."""
+    path = _save_checks(
+        tmp_path,
+        [{"check_id": "a", "status": True}],
+        1,
+        cli_args={"--filter-passed-last": 2},
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    del payload["history_filtered"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1)
+    assert result.filtered_reports == 1
+
+
+def test_unfiltered_report_is_not_flagged(tmp_path: Path) -> None:
+    """A report from an unfiltered run is not counted as filtered."""
+    _save_checks(
+        tmp_path,
+        [{"check_id": "a", "status": True}],
+        1,
+        cli_args={"--filter-query": None},
+    )
+    result = get_passed_check_ids(tmp_path, PASSED_SCOPE, 1)
+    assert result.filtered_reports == 0

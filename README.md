@@ -191,8 +191,8 @@ The following options control how GatorGrade runs:
   identifiers. This status filter runs first, before any `--filter-query` text
   filter. When combined with `--filter-failed-last`, the two status filters
   intersect their matching checks first; any text filter then narrows that
-  intersection. If no usable history exists, all checks are run with a warning.
-  The value must be a positive integer.
+  intersection. If no history or fewer reports than requested exist, no checks
+  are selected and a warning is shown. The value must be a positive integer.
 - `--version`: Show the GatorGrade version and exit.
 
 ## Configuring Checks
@@ -370,11 +370,17 @@ second on that already-narrowed pool; the "Selected from N checks" summary line
 reports the size of that post-status, pre-text pool.
 
 Use `--filter-passed-last` to run only checks that passed in all of the newest
-retained reports. A check is considered "passed" if it appears in a report
-and did not fail in that report. Historical matching uses each check's exact
-`check_id`. Like `--filter-failed-last`, this status filter runs first; when
-both status filters are supplied together they intersect their matching checks,
-and any `--filter-query` text filter then narrows that intersection second.
+retained reports. A check must appear with a true status in every requested
+report, including every duplicate entry. Missing checks and invalid statuses do
+not count as passes; a failure in any report excludes the check. This includes
+checks added to the configuration since previous runs and checks omitted by
+filtered runs. Warnings describe missing or malformed entries. When fewer than
+the requested number of reports are available, no checks are selected.
+Historical matching uses each check's exact `check_id`. The summary reports
+the number of reports inspected and the total available for the current scope.
+When both status filters are used, the inspected count is the larger of their
+individual counts. Both filters intersect their matching checks, and any
+`--filter-query` text filter then narrows that intersection.
 
 ### File Reports
 
