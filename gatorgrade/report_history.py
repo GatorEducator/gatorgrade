@@ -40,6 +40,12 @@ HISTORY_FILE_MODE_WRITE = "w"
 HISTORY_FILE_ENCODING = "utf-8"
 HISTORY_JSON_INDENT = 4
 HISTORY_TEMPORARY_SUFFIX = ".tmp"
+HISTORY_FILTERED_KEY = "history_filtered"
+FILTER_CLI_ARGUMENTS = (
+    "--filter-query",
+    "--filter-failed-last",
+    "--filter-passed-last",
+)
 
 
 def get_report_history_directory() -> Path:
@@ -96,6 +102,27 @@ def _history_filename(current_time: datetime.datetime) -> str:
     return f"{HISTORY_FILE_PREFIX}{timestamp}-{uuid.uuid4().hex}{HISTORY_FILE_SUFFIX}"
 
 
+def _cli_args_indicate_filter(report: dict[str, Any]) -> bool:
+    """Return True when the report's CLI arguments show a filtered run."""
+    cli_args = report.get(CLI_ARGS_KEY)
+    if not isinstance(cli_args, dict):
+        return False
+    return any(cli_args.get(arg) is not None for arg in FILTER_CLI_ARGUMENTS)
+
+
+def _payload_was_filtered(payload: dict[str, Any]) -> bool:
+    """Return True when a history payload came from a filtered run.
+
+    Uses the stored metadata when present and falls back to the
+    report's CLI arguments for files saved before the metadata existed.
+    """
+    stored = payload.get(HISTORY_FILTERED_KEY)
+    if isinstance(stored, bool):
+        return stored
+    report = payload.get(HISTORY_REPORT_KEY)
+    return isinstance(report, dict) and _cli_args_indicate_filter(report)
+
+
 def _make_history_payload(
     report: dict[str, Any],
     scope: str,
@@ -112,6 +139,7 @@ def _make_history_payload(
         HISTORY_SCHEMA_KEY: HISTORY_SCHEMA_VERSION,
         HISTORY_SAVED_AT_KEY: current_time.isoformat(),
         HISTORY_SCOPE_KEY: scope,
+        HISTORY_FILTERED_KEY: _cli_args_indicate_filter(history_report),
         HISTORY_REPORT_KEY: history_report,
     }
 
