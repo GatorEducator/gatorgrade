@@ -22,7 +22,9 @@ uvx gatorgrade
 
 GatorGrade runs all checks and displays a summary. See
 [Command-Line Options](#command-line-options) and [Reports](#reports) for
-detailed usage.
+detailed usage. If you don't have an assignment to try GatorGrade on, use the
+[sample assignment][sample-assignment] described in
+[Manual Testing](#manual-testing).
 
 ## Installation
 
@@ -512,6 +514,34 @@ Run all linting and testing commands:
 ```bash
 uv run task all
 ```
+
+### Manual Testing
+
+To see your changes working on a realistic assignment, aim to use the
+[GatorGrade sample assignment][sample-assignment]. It is a small Python
+assignment that exercises GatorGrade's core features: GatorGrader file checks,
+`CountCommits`, shell command checks, weights, and pass/fail output. If you are
+testing a feature outside that scope, such as reports, filtering, or
+auto-hint, use whichever assignment best exercises that feature.
+
+Clone the sample assignment with its full history (not a shallow clone), then
+run your local GatorGrade branch from the sample assignment's root directory:
+
+```bash
+uv run --project <path-to-your-gatorgrade-clone> gatorgrade
+```
+
+The sample assignment has two branches with known results:
+
+- `main` is unfinished on purpose and scores 3/6 checks (3/9 points).
+- `solution` is finished and scores 6/6 checks (9/9 points).
+
+If your change alters either result without meaning to, it has probably
+broken something. To test the experience of a student starting a new
+assignment, create a repository from the sample assignment with GitHub's
+"Use this template" button instead of cloning it.
+
+[sample-assignment]: https://github.com/dheadley06/gatorgrade-sample-assignment
 
 ### Mutation Testing
 

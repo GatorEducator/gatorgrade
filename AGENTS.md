@@ -71,6 +71,15 @@ This document provides guidelines for AI agents contributing to this repository.
 - **Markdown lint:** `uv run task markdownlint`
 - **Comment check:** `uv run task comments-check` (check) or
   `uv run comment-fix` (auto-fix)
+- **Manual testing:** run `uv run --project <path-to-this-repo> gatorgrade`
+  from the root of a full clone of the
+  [GatorGrade sample assignment][sample-assignment]. Its `main` branch should
+  score 3/6 checks and its `solution` branch 6/6. Prefer it for manual
+  testing unless the change involves a feature outside its scope (such as
+  reports, filtering, or auto-hint). When piping the output on Windows, set
+  `PYTHONIOENCODING=utf-8` first.
+
+[sample-assignment]: https://github.com/dheadley06/gatorgrade-sample-assignment
 
 ## Code Requirements
 
