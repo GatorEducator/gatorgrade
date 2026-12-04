@@ -26,7 +26,7 @@ detailed usage.
 
 ## Installation
 
-GatorGrade requires Python 3.11 or later.
+GatorGrade requires Python 3.13 or later.
 
 ### Using uvx
 

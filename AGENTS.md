@@ -116,7 +116,7 @@ All the Python code should follow these standards:
 - Source code in `gatorgrade/` directory.
 - Tests in `tests/` directory with matching structure to source.
 - Use `uv` for dependency management, virtual environments, and task running.
-- Support Python 3.12, 3.12, 3.13, and 3.14 on MacOS, Linux, and Windows.
+- Support MacOS, Linux, and Windows.
 - Use Pydantic models for data validation and JSON serialization.
 
 ## Testing Requirements
