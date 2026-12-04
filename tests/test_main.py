@@ -584,6 +584,25 @@ def test_gatorgrade_with_invalid_yaml_file(
     assert result.exit_code == 1
 
 
+def test_gatorgrade_with_invalid_utf8_config_shows_error_without_traceback(
+    chdir: Any, tmp_path: Path
+) -> None:
+    """Test invalid UTF-8 produces a user-friendly error and no traceback."""
+    config_file = tmp_path / "invalid-encoding.yml"
+    config_file.write_bytes(b"\xff\xfe")
+    chdir(tmp_path)
+
+    result = runner.invoke(
+        main.app,
+        ["--config", config_file.name, "--no-report-history"],
+    )
+
+    assert result.exit_code == 1
+    assert "Configuration file" in result.stdout
+    assert "not valid UTF-8" in result.stdout
+    assert "Traceback" not in result.stdout
+
+
 def test_gatorgrade_with_version_flag(
     chdir: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
