@@ -202,6 +202,12 @@ GatorGrader check or a shell command check. The following example shows a
 representative configuration. It is not exhaustive. You can combine these
 features in any way that fits your assignment.
 
+The file starts with optional front matter, such as `setup` and `name`. If
+front matter is present, a `---` separator follows it, and then exactly one
+list of checks. A stray `---` at the end of the file is ignored. A file with
+more than one list of checks, or with no checks, produces a configuration
+error.
+
 ### Example Configuration
 
 ```yaml

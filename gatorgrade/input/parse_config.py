@@ -12,6 +12,7 @@ from gatorgrade.input.in_file_path import (
     DATA_WITH_SETUP_LENGTH,
     parse_yaml_file,
     reformat_yaml_data,
+    remove_empty_documents,
 )
 
 # importantly, note that the ordering of the front-matter field
@@ -109,6 +110,33 @@ def resolve_config_path(
     return filename
 
 
+def get_front_matter(file: Path) -> dict | None:
+    """Return the front matter mapping of a gatorgrade YAML config file.
+
+    Empty documents from stray separators are ignored in the same way
+    as when the checks are parsed, so the front matter is the first
+    non-empty document when it is a mapping that is followed by at
+    least one more document.
+
+    Args:
+        file: Path to the gatorgrade YAML configuration file.
+
+    Returns:
+        The front matter dictionary, or None if there is no front matter.
+
+    Raises:
+        yaml.YAMLError: If the file contains invalid YAML.
+        OSError: If the file cannot be read.
+
+    """
+    documents = remove_empty_documents(parse_yaml_file(file))
+    if len(documents) >= DATA_WITH_SETUP_LENGTH and isinstance(
+        documents[0], dict
+    ):
+        return documents[0]
+    return None
+
+
 def get_project_name(file: Path) -> str | None:
     """Extract the optional project name from a gatorgrade YAML config file.
 
@@ -128,11 +156,9 @@ def get_project_name(file: Path) -> str | None:
 
     """
     try:
-        parsed_yaml_file = parse_yaml_file(file)
-        if len(parsed_yaml_file) >= DATA_WITH_SETUP_LENGTH and isinstance(
-            parsed_yaml_file[0], dict
-        ):
-            return parsed_yaml_file[0].get(NAME_FIELD, None)
+        front_matter = get_front_matter(file)
+        if front_matter is not None:
+            return front_matter.get(NAME_FIELD, None)
     except (yaml.YAMLError, OSError):
         pass
     return None
@@ -157,11 +183,9 @@ def get_auto_hint_model(file: Path) -> str | None:
 
     """
     try:
-        parsed_yaml_file = parse_yaml_file(file)
-        if len(parsed_yaml_file) >= DATA_WITH_SETUP_LENGTH and isinstance(
-            parsed_yaml_file[0], dict
-        ):
-            return parsed_yaml_file[0].get(AUTO_HINT_MODEL_FIELD, None)
+        front_matter = get_front_matter(file)
+        if front_matter is not None:
+            return front_matter.get(AUTO_HINT_MODEL_FIELD, None)
     except (yaml.YAMLError, OSError):
         pass
     return None
@@ -191,11 +215,9 @@ def get_system_prompt_file(file: Path) -> str | None:
 
     """
     try:
-        parsed_yaml_file = parse_yaml_file(file)
-        if len(parsed_yaml_file) >= DATA_WITH_SETUP_LENGTH and isinstance(
-            parsed_yaml_file[0], dict
-        ):
-            return parsed_yaml_file[0].get(SYSTEM_PROMPT_FILE_FIELD, None)
+        front_matter = get_front_matter(file)
+        if front_matter is not None:
+            return front_matter.get(SYSTEM_PROMPT_FILE_FIELD, None)
     except (yaml.YAMLError, OSError):
         pass
     return None
@@ -225,11 +247,9 @@ def get_validation_phrases_file(file: Path) -> str | None:
 
     """
     try:
-        parsed_yaml_file = parse_yaml_file(file)
-        if len(parsed_yaml_file) >= DATA_WITH_SETUP_LENGTH and isinstance(
-            parsed_yaml_file[0], dict
-        ):
-            return parsed_yaml_file[0].get(VALIDATION_PHRASES_FILE_FIELD, None)
+        front_matter = get_front_matter(file)
+        if front_matter is not None:
+            return front_matter.get(VALIDATION_PHRASES_FILE_FIELD, None)
     except (yaml.YAMLError, OSError):
         pass
     return None
@@ -325,18 +345,15 @@ def get_due_date_aliases_present(file: Path) -> list[str]:
     result: list[str] = []
     try:
         # parse the YAML file using parse_yaml_file provided by gatorgrade
-        parsed_yaml_file = parse_yaml_file(file)
+        front_matter = get_front_matter(file)
         # if there were no due dates, then return the
         # empty result list, meaning that no due date
         # display and details will appear in the output
-        if not (
-            len(parsed_yaml_file) >= DATA_WITH_SETUP_LENGTH
-            and isinstance(parsed_yaml_file[0], dict)
-        ):
+        if front_matter is None:
             return result
         # check for each of the due date aliases and add them to the result list
         for alias in DUE_DATE_ALIASES:
-            if alias in parsed_yaml_file[0]:
+            if alias in front_matter:
                 result.append(alias)
         return result
     # if there was a parsing exception, then return the
@@ -380,13 +397,10 @@ def get_due_date(
     # the YAML front matter; this assumes that the date must be
     # in the standard ISO 8601 format for specifying dates
     try:
-        parsed_yaml_file = parse_yaml_file(file)
-        if not (
-            len(parsed_yaml_file) >= DATA_WITH_SETUP_LENGTH
-            and isinstance(parsed_yaml_file[0], dict)
-        ):
+        front_matter = get_front_matter(file)
+        if front_matter is None:
             return None, None
-        value, alias = _get_due_date_value(parsed_yaml_file[0])
+        value, alias = _get_due_date_value(front_matter)
         if value is None:
             return None, None
         due_date, parse_error = _parse_due_date_value(value)
@@ -415,13 +429,10 @@ def has_due_date_field(file: Path) -> bool:
     # determine whether or not there is any type of due
     # date inside of the front matter of the YAML file
     try:
-        parsed_yaml_file = parse_yaml_file(file)
-        if not (
-            len(parsed_yaml_file) >= DATA_WITH_SETUP_LENGTH
-            and isinstance(parsed_yaml_file[0], dict)
-        ):
+        front_matter = get_front_matter(file)
+        if front_matter is None:
             return False
-        return any(alias in parsed_yaml_file[0] for alias in DUE_DATE_ALIASES)
+        return any(alias in front_matter for alias in DUE_DATE_ALIASES)
     except (yaml.YAMLError, OSError):
         return False
 
