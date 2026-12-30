@@ -463,9 +463,13 @@ exit code. The table below lists the environment variables GatorGrade reads.
 | `REVIEW_URL` | no | Compare link; defaults to `COMMIT_URL`. |
 | `ASSIGNMENT_TYPE` | no | `individual` (default), `group`, or `team`. |
 
-A classroom50 `autograder.py` can invoke GatorGrade and exit 0 after a
-completed run so the outcome is read from `result.json` rather than the exit
-code:
+#### Using the result as a classroom50 autograder
+
+Add an `autograder.py` to the classroom50 config repo at
+`<classroom>/autograders/<assignment>/autograder.py` (or install it as the
+classroom default with `gh teacher autograder set-default`). The entrypoint
+runs GatorGrade and exits 0 when the result file was written so that a
+failed check is a grading outcome instead of an infrastructure error:
 
 ```python
 import subprocess
@@ -483,12 +487,155 @@ proc = subprocess.run(
         str(repo / "result.json"),
         "--no-report-history",
     ],
-    cwd=repo / "exam",
+    cwd=repo,
     check=False,
 )
 if not (repo / "result.json").is_file():
     sys.exit(proc.returncode or 1)
 ```
+
+Make sure the assignment runtime provides Python and `uv`. If the GatorGrade
+configuration lives in a subdirectory, set `cwd` to that directory and keep
+the `--autograde-result` path absolute so `result.json` lands at the
+repository root.
+
+#### Testing the autograding output locally
+
+These steps test the feature without GitHub Actions.
+
+**1. Check out the pull request that adds the feature.**
+
+```bash
+git clone https://github.com/GatorEducator/gatorgrade.git
+cd gatorgrade
+git fetch origin pull/330/head:pr-330
+git checkout pr-330
+GATORGRADE_CHECKOUT="$PWD"
+```
+
+**2. Create a small GatorGrade project.**
+
+```bash
+mkdir -p /tmp/gatorgrade-autograde-demo
+cd /tmp/gatorgrade-autograde-demo
+echo "demo project" > README.md
+cat > gatorgrade.yml <<'YAML'
+- description: Check that README.md exists
+  command: test -f README.md
+  weight: 2
+
+- description: Check that the project check passes
+  command: python3 -c "raise SystemExit(0)"
+  weight: 3
+YAML
+```
+
+**3. Export the classroom50 identity variables.**
+
+```bash
+export CLASSROOM=demo-course
+export ASSIGNMENT=demo-assignment
+export ASSIGNMENT_TYPE=individual
+export OWNER=student-one
+export SUBMISSION_TAG=submit/2099-01-01T00-00-00Z-abc1234
+export COMMIT_URL=https://github.com/example/demo-assignment/commit/abc1234
+export RELEASE_URL=https://github.com/example/demo-assignment/releases/tag/submit%2F2099-01-01T00-00-00Z-abc1234
+export REVIEW_URL="$COMMIT_URL"
+```
+
+**4. Run GatorGrade with the new option.**
+
+```bash
+cd /tmp/gatorgrade-autograde-demo
+uvx --from "$GATORGRADE_CHECKOUT" gatorgrade \
+  --autograde-result result.json --no-report-history
+```
+
+The terminal summary ends with:
+
+```text
+- Checks: 2/2 (100%)
+- Points: 5/5 (100%)
+- Auto-Grade Result: result.json (classroom50/result/v1)
+```
+
+**5. Inspect `result.json`.**
+
+```bash
+python3 -m json.tool result.json
+```
+
+It contains `schema` set to `classroom50/result/v1`, the identity fields
+from step 3, `"score": 5`, `"max-score": 5`, and two `tests` entries. Each
+entry has `test-name`, `passed`, `score`, and `max-score`; the scores are
+the configured weights, and the top-level `score` / `max-score` are their
+totals.
+
+**6. Validate the file with classroom50's own validator.**
+
+```bash
+CLASSROOM50_RAW="https://raw.githubusercontent.com/foundation50/classroom50/main"
+curl -fsSL \
+  "$CLASSROOM50_RAW/cli/gh-teacher/skeleton/dotgithub/scripts/runner.py" \
+  -o /tmp/classroom50_runner.py
+python3 - <<'PY'
+import importlib.util
+import json
+import os
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location(
+    "runner", "/tmp/classroom50_runner.py"
+)
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+data = json.loads(Path("result.json").read_text())
+error = runner.validate_result(
+    data,
+    classroom=os.environ["CLASSROOM"],
+    assignment=os.environ["ASSIGNMENT"],
+    expected_type=os.environ["ASSIGNMENT_TYPE"],
+    owner=os.environ["OWNER"],
+)
+print("validate_result:", "OK" if error is None else error)
+raise SystemExit(0 if error is None else 1)
+PY
+```
+
+It prints `validate_result: OK`.
+
+**7. Optional: validate against the published JSON Schema too.**
+
+```bash
+CLASSROOM50_RAW="https://raw.githubusercontent.com/foundation50/classroom50/main"
+curl -fsSL \
+  "$CLASSROOM50_RAW/schemas/result-v1.schema.json" \
+  -o /tmp/result-v1.schema.json
+uvx --with jsonschema python - <<'PY'
+import json
+from pathlib import Path
+
+import jsonschema
+
+schema = json.loads(Path("/tmp/result-v1.schema.json").read_text())
+result = json.loads(Path("result.json").read_text())
+jsonschema.validate(result, schema)
+print("jsonschema: OK")
+PY
+```
+
+**8. Check the failure path.**
+
+```bash
+sed -i 's/test -f README.md/test -f MISSING.md/' gatorgrade.yml
+uvx --from "$GATORGRADE_CHECKOUT" gatorgrade \
+  --autograde-result result.json --no-report-history
+```
+
+GatorGrade exits non-zero because a check failed, but still writes
+`result.json`. The first `tests` entry has `"passed": false` and
+`"score": 0`, and the top-level score is `3/5`. Running the validator from
+step 6 still prints `validate_result: OK`.
 
 ## Example Output
 

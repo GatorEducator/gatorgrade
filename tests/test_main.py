@@ -22,14 +22,14 @@ runner = CliRunner()
 ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
 
 AUTOGRADE_ENV = {
-    "CLASSROOM": "software-engineering",
-    "ASSIGNMENT": "exec-exam-three",
+    "CLASSROOM": "demo-course",
+    "ASSIGNMENT": "demo-assignment",
     "ASSIGNMENT_TYPE": "individual",
-    "OWNER": "gkapfham",
-    "SUBMISSION_TAG": "submit/2026-12-08T16-39-09Z-abc1234",
-    "COMMIT_URL": "https://github.com/org/repo/commit/abc1234",
-    "RELEASE_URL": "https://github.com/org/repo/releases/tag/submit%2Fabc",
-    "REVIEW_URL": "https://github.com/org/repo/compare/base...abc1234",
+    "OWNER": "student-one",
+    "SUBMISSION_TAG": "submit/2099-01-01T00-00-00Z-abc1234",
+    "COMMIT_URL": "https://github.com/example/demo-assignment/commit/abc1234",
+    "RELEASE_URL": "https://github.com/example/demo-assignment/releases/tag/submit%2Fabc",
+    "REVIEW_URL": "https://github.com/example/demo-assignment/compare/base...abc1234",
 }
 
 
