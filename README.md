@@ -439,9 +439,13 @@ and
 ### Classroom50 (CS50) Autograding Result
 
 The `--autograde-result` option writes a `classroom50/result/v1` JSON file
-that follows the classroom50 autograder contract. Classroom50 runs an
-`autograder.py` entrypoint with identity environment variables and reads
-`result.json` from the student checkout.
+that follows the classroom50 autograder contract. The format is defined by
+the published
+[`classroom50/result/v1` JSON Schema](https://github.com/foundation50/classroom50/blob/main/schemas/result-v1.schema.json)
+and the
+[`result.json` contract](https://github.com/foundation50/classroom50/wiki/Advanced-Autograding#the-resultjson-contract).
+Classroom50 runs an `autograder.py` entrypoint with identity environment
+variables and reads `result.json` from the student checkout.
 
 ```bash
 gatorgrade --autograde-result result.json
@@ -498,6 +502,101 @@ Make sure the assignment runtime provides Python and `uv`. If the GatorGrade
 configuration lives in a subdirectory, set `cwd` to that directory and keep
 the `--autograde-result` path absolute so `result.json` lands at the
 repository root.
+
+#### Setting up a GatorGrade assignment in GitHub Actions
+
+To have GitHub Actions run GatorGrade directly for an assignment repository
+and produce a classroom50 result file, add a workflow such as
+`.github/workflows/classroom50-autograde.yml`:
+
+```yaml
+name: Classroom50 Autograde
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  autograde:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Set classroom50 identity
+        run: |
+          short_sha=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
+          stamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo "CLASSROOM=demo-course"
+            echo "ASSIGNMENT=demo-assignment"
+            echo "ASSIGNMENT_TYPE=individual"
+            echo "OWNER=student-one"
+            echo "SUBMISSION_TAG=submit/${stamp}-${short_sha}"
+            echo "COMMIT_URL=$repo_url/commit/$GITHUB_SHA"
+            echo "RELEASE_URL=$repo_url/releases/tag/run-$GITHUB_RUN_ID"
+            echo "REVIEW_URL=$repo_url/commit/$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
+
+      - name: Run GatorGrade with classroom50 output
+        run: |
+          REPO="https://github.com/GatorEducator/gatorgrade"
+          uvx --from "git+$REPO@feat/classroom50-result" gatorgrade \
+            --config gatorgrade.yml \
+            --autograde-result result.json --no-report-history
+
+      - name: Verify result.json against the classroom50 schema
+        run: |
+          BASE="https://raw.githubusercontent.com/foundation50/classroom50"
+          curl -fsSL \
+            "$BASE/main/schemas/result-v1.schema.json" \
+            -o /tmp/result-v1.schema.json
+          uvx --with jsonschema python - <<'PY'
+          import json
+          from pathlib import Path
+
+          import jsonschema
+
+          schema = json.loads(
+              Path("/tmp/result-v1.schema.json").read_text()
+          )
+          result = json.loads(Path("result.json").read_text())
+          jsonschema.validate(result, schema)
+          print("result.json matches classroom50/result/v1 schema")
+          PY
+
+      - name: Upload classroom50 result
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: classroom50-result
+          path: result.json
+```
+
+Until this PR is merged and released, keep the `--from` reference to the PR
+branch. After a release, use `uvx gatorgrade` instead. If `gatorgrade.yml`
+lives in a subdirectory, run that step in the subdirectory and pass the
+absolute repository path to `--autograde-result` so `result.json` stays at
+the repository root.
+
+To inspect the Actions output, open the workflow run and check:
+
+- the log line `Auto-Grade Result: result.json (classroom50/result/v1)`
+- the schema validation line
+  `result.json matches classroom50/result/v1 schema`
+- the downloadable `classroom50-result` artifact, which contains
+  `result.json`
+
+If the assignment is graded by classroom50 itself, use the `autograder.py`
+wrapper above instead; the classroom50 runner supplies the identity
+environment variables and reads `result.json` from the repository root.
 
 #### Testing the autograding output locally
 
@@ -604,7 +703,11 @@ PY
 
 It prints `validate_result: OK`.
 
-**7. Optional: validate against the published JSON Schema too.**
+**7. Verify that the output matches the published schema.**
+
+The official schema is
+[`classroom50/result/v1`](https://github.com/foundation50/classroom50/blob/main/schemas/result-v1.schema.json).
+Download it and validate `result.json` against it:
 
 ```bash
 CLASSROOM50_RAW="https://raw.githubusercontent.com/foundation50/classroom50/main"
@@ -620,9 +723,12 @@ import jsonschema
 schema = json.loads(Path("/tmp/result-v1.schema.json").read_text())
 result = json.loads(Path("result.json").read_text())
 jsonschema.validate(result, schema)
-print("jsonschema: OK")
+print("result.json matches classroom50/result/v1 schema")
 PY
 ```
+
+It prints `result.json matches classroom50/result/v1 schema`. A schema
+violation raises `jsonschema.ValidationError` and exits non-zero.
 
 **8. Check the failure path.**
 
