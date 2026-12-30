@@ -1,6 +1,7 @@
 """Tests for the gatorgrade.validate module."""
 
 import math
+from pathlib import Path
 
 import pytest
 from click import BadParameter
@@ -40,6 +41,27 @@ def test_validate_baseline_weight_invalid_property(value: int) -> None:
     """Property: non-positive ints cause BadParameter."""
     with pytest.raises(BadParameter):
         validate.validate_baseline_weight(value)
+
+
+def test_validate_autograde_result_path_none() -> None:
+    """validate_autograde_result_path passes through None."""
+    assert validate.validate_autograde_result_path(None) is None
+
+
+def test_validate_autograde_result_path_existing_parent(
+    tmp_path: Path,
+) -> None:
+    """validate_autograde_result_path accepts an existing parent directory."""
+    target = tmp_path / "result.json"
+    assert validate.validate_autograde_result_path(target) == target
+
+
+def test_validate_autograde_result_path_missing_parent() -> None:
+    """validate_autograde_result_path rejects a missing parent directory."""
+    with pytest.raises(BadParameter, match="Cannot write autograde result"):
+        validate.validate_autograde_result_path(
+            Path("missing_dir/result.json")
+        )
 
 
 def test_validate_report_passes_for_invalid_destination() -> None:

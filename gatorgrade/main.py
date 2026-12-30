@@ -44,6 +44,7 @@ from gatorgrade.input.parse_config import (
     parse_config,
     resolve_config_path,
 )
+from gatorgrade.output.autograde_result import resolve_autograde_identity
 from gatorgrade.output.output import run_checks
 from gatorgrade.report_history import (
     DEFAULT_HISTORY_REPORT_COUNT,
@@ -60,6 +61,7 @@ from gatorgrade.resolve import (
 )
 from gatorgrade.validate import (
     validate_auto_hint_options,
+    validate_autograde_result_path,
     validate_baseline_weight,
     validate_filter_failed_last,
     validate_filter_fuzzy_threshold,
@@ -136,6 +138,7 @@ DEFAULT_REPORT_HISTORY_DIR = str(get_report_history_directory())
 CONFIG_FLAG = "--config"
 CONFIG_DIR_FLAG = "--config-dir"
 REPORT_FLAG = "--report"
+AUTOGRADE_RESULT_FLAG = "--autograde-result"
 OUTPUT_LIMIT_FLAG = "--output-limit"
 BASELINE_WEIGHT_FLAG = "--baseline-weight"
 PROGRESS_BAR_FLAG = "--progress-bar"
@@ -442,6 +445,18 @@ def gatorgrade(  # noqa: PLR0912, PLR0913, PLR0915
         ),
         callback=validate_github_env,
     ),
+    autograde_result: Optional[Path] = typer.Option(
+        None,
+        "--autograde-result",
+        help=(
+            "Write a classroom50/result/v1 JSON autograding file to this"
+            " path. Reads the classroom50 identity from the CLASSROOM,"
+            " ASSIGNMENT, ASSIGNMENT_TYPE, OWNER (or USERNAME),"
+            " SUBMISSION_TAG, COMMIT_URL, RELEASE_URL, and REVIEW_URL"
+            " environment variables."
+        ),
+        callback=validate_autograde_result_path,
+    ),
     output_limit: int = typer.Option(
         5,
         "--output-limit",
@@ -625,6 +640,21 @@ def gatorgrade(  # noqa: PLR0912, PLR0913, PLR0915
             report_history_max_count=report_history_max_count,
             report_history_max_mib=report_history_max_mib,
         )
+        # resolve the classroom50 identity before running setup or
+        # checks so a missing environment variable fails fast
+        autograde_identity: dict[str, str] | None = None
+        if autograde_result is not None:
+            autograde_identity, autograde_errors = resolve_autograde_identity()
+            if autograde_errors:
+                console.print()
+                console.print(Rule(CONFIG_ERROR_LABEL, style="bright_red"))
+                console.print()
+                for error in autograde_errors:
+                    console.print(error)
+                console.print(Text(EXIT_MESSAGE))
+                console.print()
+                console.print(Rule(style="bright_red"))
+                sys.exit(FAILURE)
         # parse the provided configuration file
         checks, parse_error = parse_config(resolved_filename, baseline_weight)
         # extract the optional project name from the config file
@@ -740,6 +770,9 @@ def gatorgrade(  # noqa: PLR0912, PLR0913, PLR0915
                 if resolved_config_dir
                 else None,
                 REPORT_FLAG: list(report),
+                AUTOGRADE_RESULT_FLAG: str(autograde_result)
+                if autograde_result is not None
+                else None,
                 GITHUB_ENV_FLAG: list(github_env),
                 OUTPUT_LIMIT_FLAG: output_limit,
                 BASELINE_WEIGHT_FLAG: baseline_weight,
@@ -956,6 +989,8 @@ def gatorgrade(  # noqa: PLR0912, PLR0913, PLR0915
                     report_history_max_count=report_history_max_count,
                     report_history_max_mib=report_history_max_mib,
                     history_scope=history_scope,
+                    autograde_result=autograde_result,
+                    autograde_identity=autograde_identity,
                 )
         # no checks were created and this means
         # that, most likely, the file was not

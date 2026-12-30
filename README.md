@@ -105,6 +105,11 @@ The following options control how GatorGrade runs:
   name. Examples:
   - `gatorgrade --report FILE JSON report.json`
   - `gatorgrade --report ENV MD GITHUB_STEP_SUMMARY`
+- `--autograde-result`: Write a `classroom50/result/v1` JSON autograding file
+  to the given path. GatorGrade reads the classroom50 identity from the
+  `CLASSROOM`, `ASSIGNMENT`, `ASSIGNMENT_TYPE`, `OWNER` (or `USERNAME`),
+  `SUBMISSION_TAG`, `COMMIT_URL`, `RELEASE_URL`, and `REVIEW_URL` environment
+  variables. The file is written even when checks fail.
 - `--report-history`, `--no-report-history`: Enable or disable automatic JSON
   report history. History is enabled by default and is saved in the
   platform-specific user data directory. Automatic history is independent of
@@ -430,6 +435,60 @@ Actions, see the documentation for
 [setting an environment variable](https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions#setting-an-environment-variable)
 and
 [adding a job summary](https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions#adding-a-job-summary).
+
+### Classroom50 (CS50) Autograding Result
+
+The `--autograde-result` option writes a `classroom50/result/v1` JSON file
+that follows the classroom50 autograder contract. Classroom50 runs an
+`autograder.py` entrypoint with identity environment variables and reads
+`result.json` from the student checkout.
+
+```bash
+gatorgrade --autograde-result result.json
+```
+
+Each GatorGrade check becomes one entry in `tests`, using its description as
+`test-name` and its weight as the available points. The result file is
+written even when checks fail, so a wrapper can combine it with a non-zero
+exit code. The table below lists the environment variables GatorGrade reads.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `CLASSROOM` | yes | Classroom short name. |
+| `ASSIGNMENT` | yes | Assignment slug. |
+| `OWNER` or `USERNAME` | yes | Repository owner login. |
+| `SUBMISSION_TAG` | yes | Submission tag beginning with `submit/`. |
+| `COMMIT_URL` | yes | Link to the graded commit. |
+| `RELEASE_URL` | yes | Link to the submission release. |
+| `REVIEW_URL` | no | Compare link; defaults to `COMMIT_URL`. |
+| `ASSIGNMENT_TYPE` | no | `individual` (default), `group`, or `team`. |
+
+A classroom50 `autograder.py` can invoke GatorGrade and exit 0 after a
+completed run so the outcome is read from `result.json` rather than the exit
+code:
+
+```python
+import subprocess
+import sys
+from pathlib import Path
+
+repo = Path.cwd()
+proc = subprocess.run(
+    [
+        "uvx",
+        "gatorgrade",
+        "--config",
+        "gatorgrade.yml",
+        "--autograde-result",
+        str(repo / "result.json"),
+        "--no-report-history",
+    ],
+    cwd=repo / "exam",
+    check=False,
+)
+if not (repo / "result.json").is_file():
+    sys.exit(proc.returncode or 1)
+```
 
 ## Example Output
 

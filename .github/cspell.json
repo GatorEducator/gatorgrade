@@ -3,6 +3,9 @@
     "language": "en",
     "words": [
         "autohints",
+        "autograde",
+        "autograding",
+        "autograder",
         "backticks",
         "duedate",
         "DDTHH",
@@ -26,6 +29,7 @@
         "pipx",
         "pytest",
         "pylint",
+        "returncode",
         "taskipy",
         "markdownlint",
         "pyproject",

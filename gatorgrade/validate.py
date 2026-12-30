@@ -9,6 +9,7 @@ which Typer converts into a user-friendly error message.
 Usage:
     from gatorgrade.validate import (
         VALID_ENV_VAR_NAME,
+        validate_autograde_result_path,
         validate_auto_hint_options,
         validate_baseline_weight,
         validate_filter_options,
@@ -48,6 +49,9 @@ REPORT_DEST_ERR_FMT = "First report argument must be '{}' or '{}', got '{}'"
 REPORT_TYPE_ERR_FMT = "Second report argument must be '{}' or '{}', got '{}'"
 REPORT_PATH_ERR_FMT = (
     "Cannot write report to '{}': directory '{}' does not exist"
+)
+AUTOGRADE_RESULT_PATH_ERR_FMT = (
+    "Cannot write autograde result to '{}': directory '{}' does not exist"
 )
 
 # error message format strings for github-env validation
@@ -153,6 +157,21 @@ def validate_filter_passed_last(value: int | None) -> int | None:
         isinstance(value, bool) or not isinstance(value, int) or value <= 0
     ):
         raise BadParameter(FILTER_PASSED_LAST_ERR_FMT.format(value))
+    return value
+
+
+def validate_autograde_result_path(
+    value: Optional[Path],
+) -> Optional[Path]:
+    """Validate that the autograde result parent directory exists."""
+    if value is None:
+        return value
+    file_path = Path(value)
+    parent_dir = file_path.resolve().parent
+    if not parent_dir.exists():
+        raise BadParameter(
+            AUTOGRADE_RESULT_PATH_ERR_FMT.format(value, parent_dir)
+        )
     return value
 
 
