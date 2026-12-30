@@ -21,6 +21,10 @@ from rich.progress import (
 from rich.rule import Rule
 
 from gatorgrade.input.checks import GatorGraderCheck, ShellCheck
+from gatorgrade.output.autograde_result import (
+    RESULT_SCHEMA,
+    create_autograde_result,
+)
 from gatorgrade.output.check_result import CheckResult
 from gatorgrade.report_history import (
     DEFAULT_HISTORY_REPORT_COUNT,
@@ -58,6 +62,7 @@ OVERDUE_LABEL = "Overdue"
 POINTS_LABEL = "Points"
 PROJECT_LABEL = "Project"
 REPORT_LABEL = "Report"
+AUTOGRADE_RESULT_LABEL = "Auto-Grade Result"
 GITHUB_ENV_LABEL = "GitHub Environment"
 DUE_DATE_LABEL = "Due Date"
 REMAINING_LABEL = "remaining"
@@ -819,6 +824,8 @@ def run_checks(  # noqa: PLR0912, PLR0913, PLR0915
     report_history_max_count: int = DEFAULT_HISTORY_REPORT_COUNT,
     report_history_max_mib: int = DEFAULT_HISTORY_SIZE_MIB,
     history_scope: str | None = None,
+    autograde_result: Path | None = None,
+    autograde_identity: dict[str, str] | None = None,
 ) -> bool:
     """Run shell and GatorGrader checks and display whether each has passed or failed.
 
@@ -849,6 +856,9 @@ def run_checks(  # noqa: PLR0912, PLR0913, PLR0915
         report_history_max_count: Maximum number of retained reports.
         report_history_max_mib: Maximum total history size in MiB.
         history_scope: Scope identifier for the current configuration.
+        autograde_result: Optional path for the classroom50 result file.
+        autograde_identity: Optional classroom50 identity values read
+            from the environment.
 
     """
 
@@ -1153,6 +1163,16 @@ def run_checks(  # noqa: PLR0912, PLR0913, PLR0915
         )
         github_env_type_str = github_env[0].upper()
         github_env_key = github_env[1]
+    # write the classroom50 autograding result when requested even when
+    # checks fail so the caller can publish the outcome
+    autograde_result_written = False
+    if autograde_result is not None and autograde_identity is not None:
+        write_json_or_md_file(
+            autograde_result,
+            REPORT_TYPE_JSON,
+            create_autograde_result(results, autograde_identity),
+        )
+        autograde_result_written = True
     # compute the summary color based on pass/fail status
     summary_color = "green" if passed_count == len(results) else "bright_red"
     # print failures list if there are failures to print
@@ -1237,6 +1257,12 @@ def run_checks(  # noqa: PLR0912, PLR0913, PLR0915
             rich.print(
                 f"[bold]- {GITHUB_ENV_LABEL}:[/] "
                 f"{github_env_key} ({github_env_type_str})"
+            )
+        if autograde_result_written and autograde_result is not None:
+            rich.print(
+                f"[bold]- {AUTOGRADE_RESULT_LABEL}:[/] "
+                f"{_elide_report_path(str(autograde_result))}"
+                f" ({RESULT_SCHEMA})"
             )
         # add reminder about auto-hints at the very bottom
         # (after all other summary lines) so they appear as a
@@ -1354,6 +1380,12 @@ def run_checks(  # noqa: PLR0912, PLR0913, PLR0915
             rich.print(
                 f"[bold]- {GITHUB_ENV_LABEL}:[/] "
                 f"{github_env_key} in {github_env_type_str} format"
+            )
+        if autograde_result_written and autograde_result is not None:
+            rich.print(
+                f"[bold]- {AUTOGRADE_RESULT_LABEL}:[/] "
+                f"{_elide_report_path(str(autograde_result))}"
+                f" ({RESULT_SCHEMA})"
             )
         # add reminder about auto-hints at the very bottom
         # (after all other summary lines) so it appears as a

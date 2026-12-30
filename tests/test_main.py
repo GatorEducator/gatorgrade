@@ -2,6 +2,7 @@
 
 import builtins
 import io
+import json
 import os
 import re
 import sys
@@ -19,6 +20,23 @@ from gatorgrade.input.parse_config import parse_config
 runner = CliRunner()
 
 ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+
+AUTOGRADE_ENV = {
+    "CLASSROOM": "demo-course",
+    "ASSIGNMENT": "demo-assignment",
+    "ASSIGNMENT_TYPE": "individual",
+    "OWNER": "student-one",
+    "SUBMISSION_TAG": "submit/2099-01-01T00-00-00Z-abc1234",
+    "COMMIT_URL": "https://github.com/example/demo-assignment/commit/abc1234",
+    "RELEASE_URL": "https://github.com/example/demo-assignment/releases/tag/submit%2Fabc",
+    "REVIEW_URL": "https://github.com/example/demo-assignment/compare/base...abc1234",
+}
+
+
+def _set_autograde_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set the classroom50 environment variables used by the CLI tests."""
+    for key, value in AUTOGRADE_ENV.items():
+        monkeypatch.setenv(key, value)
 
 
 def patch_open(
@@ -890,6 +908,138 @@ def test_gatorgrade_with_report_uppercase_valid(
     capsys.readouterr()
     assert result.exit_code == 0
     assert report_file.exists()
+
+
+def test_gatorgrade_with_autograde_result_option(
+    chdir: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The autograde result option writes a classroom50/result/v1 file."""
+    chdir("tests/test_assignment")
+    _set_autograde_env(monkeypatch)
+    result_file = tmp_path / "result.json"
+    result = runner.invoke(
+        main.app,
+        [
+            "--autograde-result",
+            str(result_file),
+            "--no-report-history",
+        ],
+    )
+    capsys.readouterr()
+    assert result.exit_code == 0
+    assert result_file.exists()
+    payload = json.loads(result_file.read_text())
+    assert payload["schema"] == "classroom50/result/v1"
+    assert payload["classroom"] == AUTOGRADE_ENV["CLASSROOM"]
+    assert payload["assignment"] == AUTOGRADE_ENV["ASSIGNMENT"]
+    assert payload["assignment_type"] == "individual"
+    assert payload["owner"] == AUTOGRADE_ENV["OWNER"]
+    assert payload["submission"] == AUTOGRADE_ENV["SUBMISSION_TAG"]
+    assert payload["commit"] == AUTOGRADE_ENV["COMMIT_URL"]
+    assert payload["release"] == AUTOGRADE_ENV["RELEASE_URL"]
+    assert payload["review"] == AUTOGRADE_ENV["REVIEW_URL"]
+    assert payload["score"] == 3  # noqa: PLR2004
+    assert payload["max-score"] == 3  # noqa: PLR2004
+    assert len(payload["tests"]) == 3  # noqa: PLR2004
+    plain_stdout = ANSI_ESCAPE_PATTERN.sub("", result.stdout)
+    assert "Auto-Grade Result" in plain_stdout
+    assert "classroom50/result/v1" in plain_stdout
+
+
+def test_gatorgrade_autograde_result_written_on_failure(
+    chdir: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The autograde result is written even when checks fail."""
+    _set_autograde_env(monkeypatch)
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        "- description: Failing check\n"
+        '  command: python -c "import sys; sys.exit(1)"\n'
+        "  weight: 3\n"
+        "- description: Passing check\n"
+        '  command: python -c "import sys; sys.exit(0)"\n'
+        "  weight: 2\n"
+    )
+    chdir(tmp_path)
+    result_file = tmp_path / "result.json"
+    result = runner.invoke(
+        main.app,
+        [
+            "--autograde-result",
+            str(result_file),
+            "--no-report-history",
+            "--no-progress-bar",
+        ],
+    )
+    capsys.readouterr()
+    assert result.exit_code == 1
+    payload = json.loads(result_file.read_text())
+    assert payload["score"] == 2  # noqa: PLR2004
+    assert payload["max-score"] == 5  # noqa: PLR2004
+    assert payload["tests"] == [
+        {
+            "test-name": "Failing check",
+            "passed": False,
+            "score": 0,
+            "max-score": 3,
+        },
+        {
+            "test-name": "Passing check",
+            "passed": True,
+            "score": 2,
+            "max-score": 2,
+        },
+    ]
+
+
+def test_gatorgrade_autograde_result_missing_identity(
+    chdir: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Missing classroom50 variables fail before running checks."""
+    for key in AUTOGRADE_ENV:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("OWNER", raising=False)
+    monkeypatch.delenv("USERNAME", raising=False)
+    chdir("tests/test_assignment")
+    result_file = tmp_path / "result.json"
+    result = runner.invoke(
+        main.app,
+        ["--autograde-result", str(result_file), "--no-report-history"],
+    )
+    capsys.readouterr()
+    assert result.exit_code != 0
+    assert not result_file.exists()
+    assert "CLASSROOM environment variable" in result.stdout
+
+
+def test_gatorgrade_autograde_result_invalid_submission_tag(
+    chdir: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An invalid submission tag fails the autograde result validation."""
+    _set_autograde_env(monkeypatch)
+    monkeypatch.setenv("SUBMISSION_TAG", "main")
+    chdir("tests/test_assignment")
+    result_file = tmp_path / "result.json"
+    result = runner.invoke(
+        main.app,
+        ["--autograde-result", str(result_file), "--no-report-history"],
+    )
+    capsys.readouterr()
+    assert result.exit_code != 0
+    assert not result_file.exists()
+    assert "must start with 'submit/'" in result.stdout
 
 
 def test_gatorgrade_with_report_invalid_file_path(
