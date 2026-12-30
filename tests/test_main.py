@@ -960,10 +960,10 @@ def test_gatorgrade_autograde_result_written_on_failure(
     config_file = tmp_path / "gatorgrade.yml"
     config_file.write_text(
         "- description: Failing check\n"
-        '  command: "false"\n'
+        '  command: python -c "import sys; sys.exit(1)"\n'
         "  weight: 3\n"
         "- description: Passing check\n"
-        '  command: "true"\n'
+        '  command: python -c "import sys; sys.exit(0)"\n'
         "  weight: 2\n"
     )
     chdir(tmp_path)
