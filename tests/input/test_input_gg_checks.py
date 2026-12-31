@@ -433,6 +433,25 @@ def test_get_due_date_accepts_timezone_aware(tmp_path: Path) -> None:
     assert result.tzinfo is None
 
 
+def test_get_due_date_handles_timezone_conversion_overflow(
+    tmp_path: Path,
+) -> None:
+    """Test get_due_date returns an error when tz conversion overflows."""
+    config_file = tmp_path / "gatorgrade.yml"
+    config_file.write_text(
+        'due_date: "9999-12-31T23:59:59-05:00"\n'
+        "setup: |\n"
+        "  echo setup\n"
+        "---\n"
+        "- description: test\n"
+        "  command: echo hello\n"
+    )
+    result, error = get_due_date(config_file)
+    assert result is None
+    assert error is not None
+    assert "Could not convert due date" in error
+
+
 def test_get_project_name_returns_none_on_unreadable(tmp_path: Path) -> None:
     """Test get_project_name returns None when the file cannot be read."""
     missing_file = tmp_path / "nonexistent.yml"

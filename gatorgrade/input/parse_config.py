@@ -280,7 +280,10 @@ def _parse_due_date_value(
     # the program will crash if two different types of datetime
     # objects (they are different types) are compared to each other
     if dt.tzinfo is not None:
-        dt = dt.astimezone().replace(tzinfo=None)
+        try:
+            dt = dt.astimezone().replace(tzinfo=None)
+        except (OverflowError, OSError, ValueError) as error:
+            return None, f"Could not convert due date: {error}"
     return dt, None
 
 
