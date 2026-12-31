@@ -31,8 +31,11 @@ OUTPUTLIMIT_KEY = "outputlimit"
 HINT_KEY = "hint"
 JSON_INFO_KEY = "json_info"
 
+# error message raised when cyclic container references are encountered
+CYCLIC_DATA_ERROR = "Cyclic reference detected in check data."
 
-def _ensure_json_safe(obj: Any) -> Any:
+
+def _ensure_json_safe(obj: Any, seen: set[int] | None = None) -> Any:
     """Recursively convert a Python object to a JSON-safe form.
 
     Real YAML data is always JSON-serialisable, but hypothesis
@@ -43,16 +46,36 @@ def _ensure_json_safe(obj: Any) -> Any:
 
     Args:
         obj: The object to convert.
+        seen: Active ancestor container IDs for cycle detection.
 
     Returns:
         A JSON-safe value (dict, list, str, int, float, bool, or
         None).
 
+    Raises:
+        ValueError: If a cyclic container reference is detected.
+
     """
+    if seen is None:
+        seen = set()
     if isinstance(obj, dict):
-        return {str(k): _ensure_json_safe(v) for k, v in obj.items()}
+        obj_id = id(obj)
+        if obj_id in seen:
+            raise ValueError(CYCLIC_DATA_ERROR)
+        seen.add(obj_id)
+        try:
+            return {str(k): _ensure_json_safe(v, seen) for k, v in obj.items()}
+        finally:
+            seen.discard(obj_id)
     if isinstance(obj, list):
-        return [_ensure_json_safe(i) for i in obj]
+        obj_id = id(obj)
+        if obj_id in seen:
+            raise ValueError(CYCLIC_DATA_ERROR)
+        seen.add(obj_id)
+        try:
+            return [_ensure_json_safe(i, seen) for i in obj]
+        finally:
+            seen.discard(obj_id)
     if isinstance(obj, (str, int, float, bool, type(None))):
         return obj
     return str(obj)
