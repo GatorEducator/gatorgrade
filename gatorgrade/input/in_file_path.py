@@ -13,6 +13,9 @@ from gatorgrade.input.set_up_shell import run_setup
 # which is a file path associated with the check to be used when running the check.
 CheckData = namedtuple("CheckData", ["file_context", "check"])
 
+# error message raised when cyclic YAML aliases are encountered
+CYCLIC_YAML_ERROR = "Cyclic reference detected in YAML configuration."
+
 # define the default encoding
 DEFAULT_ENCODING = "utf8"
 
@@ -53,25 +56,45 @@ def add_checks_to_list(
     path: Optional[str],
     data_list: List[Any],
     reformatted_data: List[CheckData],
+    visited: Optional[set[int]] = None,
 ) -> None:
     """Recursively loop through the data and add checks that are found to the reformatted list."""
+    # track active ancestor containers so cyclic YAML aliases fail cleanly
+    if visited is None:
+        visited = set()
+    list_id = id(data_list)
+    if list_id in visited:
+        raise ValueError(CYCLIC_YAML_ERROR)
+    visited.add(list_id)
     # saves the current path to keep track of the location
     current_path = path
-    for ddict in data_list:
-        for item in ddict:
-            if isinstance(
-                ddict[item], list
-            ):  # checks if the current dictionary has another list as its value
-                if not path:
-                    path = item
-                else:
-                    path = f"{path}/{item}"
-                # runs this same function on the list inside of a dictionary
-                add_checks_to_list(path, ddict[item], reformatted_data)
-                path = current_path
-            # adds the current check to the reformatted data list
-            else:
-                reformatted_data.append(
-                    CheckData(file_context=path, check=ddict)
-                )
-                break
+    try:
+        for ddict in data_list:
+            dict_id = id(ddict)
+            if dict_id in visited:
+                raise ValueError(CYCLIC_YAML_ERROR)
+            visited.add(dict_id)
+            try:
+                for item in ddict:
+                    if isinstance(
+                        ddict[item], list
+                    ):  # checks if the current dictionary has another list as its value
+                        if not path:
+                            path = item
+                        else:
+                            path = f"{path}/{item}"
+                        # runs this same function on the list inside of a dictionary
+                        add_checks_to_list(
+                            path, ddict[item], reformatted_data, visited
+                        )
+                        path = current_path
+                    # adds the current check to the reformatted data list
+                    else:
+                        reformatted_data.append(
+                            CheckData(file_context=path, check=ddict)
+                        )
+                        break
+            finally:
+                visited.discard(dict_id)
+    finally:
+        visited.discard(list_id)

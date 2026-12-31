@@ -1,8 +1,13 @@
 """Tests for the gatorgrade.hash module."""
 
 import json
+from pathlib import Path
+from typing import Any
+
+import pytest
 
 from gatorgrade.hash import _ensure_json_safe, compute_check_id
+from gatorgrade.input.parse_config import parse_config
 
 # well-known hex string length
 SHA256_HEX_LENGTH = 64
@@ -284,3 +289,41 @@ def test__ensure_json_safe_converts_non_serialisable_to_str() -> None:
     """_ensure_json_safe converts arbitrary objects to strings."""
     result = _ensure_json_safe({"key": object()})
     assert isinstance(result["key"], str)
+
+
+def test__ensure_json_safe_rejects_cyclic_structures() -> None:
+    """_ensure_json_safe raises ValueError on cyclic lists and dicts."""
+    cyclic_list: list[Any] = []
+    cyclic_list.append(cyclic_list)
+    with pytest.raises(ValueError, match="Cyclic reference"):
+        _ensure_json_safe(cyclic_list)
+    cyclic_dict: dict[str, Any] = {}
+    cyclic_dict["self"] = cyclic_dict
+    with pytest.raises(ValueError, match="Cyclic reference"):
+        _ensure_json_safe(cyclic_dict)
+
+
+def test__ensure_json_safe_allows_shared_non_cyclic_references() -> None:
+    """_ensure_json_safe allows shared non-cyclic container references."""
+    shared = ["a", "b"]
+    result = _ensure_json_safe({"first": shared, "second": shared})
+    assert result == {"first": ["a", "b"], "second": ["a", "b"]}
+
+
+def test_parse_config_rejects_cyclic_yaml_aliases(tmp_path: Path) -> None:
+    """parse_config returns an error instead of RecursionError on YAML cycles."""
+    cyclic_tree = tmp_path / "cyclic_tree.yml"
+    cyclic_tree.write_text("- &d\n  foo:\n    - *d\n", encoding="utf-8")
+    checks_tree, error_tree = parse_config(cyclic_tree)
+    assert checks_tree == []
+    assert error_tree is not None
+    assert "Cyclic reference" in error_tree
+    cyclic_meta = tmp_path / "cyclic_meta.yml"
+    cyclic_meta.write_text(
+        "- description: A check\n  command: echo ok\n  extra: &a\n    - *a\n",
+        encoding="utf-8",
+    )
+    checks_meta, error_meta = parse_config(cyclic_meta)
+    assert checks_meta == []
+    assert error_meta is not None
+    assert "Cyclic reference" in error_meta
